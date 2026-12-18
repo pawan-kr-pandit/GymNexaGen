@@ -1,0 +1,38 @@
+{
+  "name": "gymnexagen",
+  "version": "1.0.0",
+  "description": "Multi-gym management with QR attendance, membership renewals, trainer plans and Excel reports.",
+  "main": "server.cjs",
+  "scripts": {
+    "test": "node test.cjs",
+    "start": "node server.cjs",
+    "build": "node build.cjs"
+  },
+  "keywords": [
+    "gym-management",
+    "react",
+    "sqlite",
+    "qr-code",
+    "pwa"
+  ],
+  "author": "Pawan Kumar Pandit",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^1.94.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "xlsx": "^0.18.5"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pawan-kr-pandit/GymNexaGen.git"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

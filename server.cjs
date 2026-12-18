@@ -1,0 +1,405 @@
+const { DatabaseSync } = require("node:sqlite"),
+  http = require("node:http"),
+  fs = require("node:fs"),
+  crypto = require("node:crypto");
+const db = new DatabaseSync(process.env.DB || "gymnexagen.sqlite");
+db.exec(`CREATE TABLE IF NOT EXISTS gyms(id TEXT PRIMARY KEY,data TEXT);
+CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,hash TEXT,gym TEXT,id TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,email TEXT,until INTEGER)`);
+const run = (s, ...v) => db.prepare(s).run(...v),
+  get = (s, ...v) => db.prepare(s).get(...v);
+const uid = () => crypto.randomBytes(16).toString("hex"),
+  day = (n = 0) =>
+    new Date(Date.now() + 19800000 + n * 86400000).toISOString().slice(0, 10);
+const check = (ok, msg) => {
+  if (!ok) throw Error(msg);
+};
+function field(v, len = 80) {
+  check(
+    typeof v === "string" && v.trim() && v.length <= len,
+    "Check required fields and length",
+  );
+  return v.trim();
+}
+function password(p, salt = uid()) {
+  check(
+    typeof p === "string" && p.length >= 8 && p.length <= 128,
+    "Use 8–128 characters for password",
+  );
+  return salt + ":" + crypto.scryptSync(p, salt, 64).toString("hex");
+}
+function person(g, b, role) {
+  const email = field(b.email, 180).toLowerCase();
+  check(
+    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) &&
+      !get("SELECT id FROM users WHERE email=?", email),
+    "Invalid or already registered email",
+  );
+  const u = { id: uid(), name: field(b.name), role, email, joined: day() };
+  run(
+    "INSERT INTO users VALUES(?,?,?,?)",
+    email,
+    password(b.password),
+    g.code,
+    u.id,
+  );
+  g.people.push(u);
+  return u;
+}
+function save(g) {
+  run("INSERT OR REPLACE INTO gyms VALUES(?,?)", g.code, JSON.stringify(g));
+}
+function create(name, code = uid().slice(0, 10).toUpperCase()) {
+  check(!get("SELECT id FROM gyms WHERE id=?", code), "Code unavailable");
+  return { name: field(name), code, people: [], payments: [], visits: [] };
+}
+function pay(g, m, amount, days, method, date = day()) {
+  check(
+    Number.isInteger(amount) &&
+      amount > 0 &&
+      amount <= 10000000 &&
+      Number.isInteger(days) &&
+      days > 0 &&
+      days <= 730 &&
+      ["Cash", "UPI", "Card"].includes(method),
+    "Check payment amount, days and method",
+  );
+  const from = m.expiry >= date ? m.expiry : date;
+  m.expiry = new Date(
+    Date.parse(from) +
+      (days - (from === date && m.expiry !== date ? 1 : 0)) * 86400000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  g.payments.unshift({
+    id: uid(),
+    member: m.id,
+    amount,
+    days,
+    method,
+    date,
+    expiry: m.expiry,
+  });
+}
+function demo() {
+  if (get("SELECT id FROM gyms WHERE id=?", "DEMO")) return;
+  const g = create("Iron District", "DEMO");
+  const add = (name, role, email) =>
+    person(
+      g,
+      { name, email: email + "@demo.test", password: "GymNexaGen123" },
+      role,
+    );
+  add("Pawan Pandit", "Owner", "owner");
+  add("Anjali Roy", "Reception", "desk");
+  const trainer = add("Arjun Singh", "Trainer", "trainer");
+  const names = [
+    "Aarav Sharma",
+    "Priya Verma",
+    "Kabir Mehta",
+    "Riya Gupta",
+    "Dev Patel",
+    "Isha Rao",
+    "Rohan Das",
+    "Sneha Jain",
+    "Aditya Kumar",
+    "Neha Yadav",
+    "Ankit Sen",
+    "Diya Shah",
+    "Karan Soni",
+    "Meera Joshi",
+    "Nikhil Roy",
+    "Tanvi Jain",
+    "Ayush Singh",
+    "Rahul Das",
+    "Vikas Rao",
+    "Sonia Khan",
+    "Vivek Raj",
+    "Kavya Dev",
+    "Aryan Sharma",
+    "Naina Patel",
+  ];
+  names.forEach((n, i) => {
+    const m = add(n, "Member", i ? "m" + i : "member");
+    m.joined = day(-80);
+    m.trainer = trainer.id;
+    m.workout =
+      "Monday • Upper body\nWednesday • Lower body\nFriday • Full body";
+    m.diet = "Breakfast • Oats and fruit\nLunch • Rice, dal and vegetables";
+    pay(g, m, 1500, 30, "Cash", day(-60 + i));
+    pay(
+      g,
+      m,
+      [1500, 1800, 2200][i % 3],
+      30,
+      i % 2 ? "Cash" : "UPI",
+      day(-30 + i),
+    );
+    if (i < 7) pay(g, m, 1800, 30, "UPI", day(-i));
+    for (let j = 0; j < 30; j++)
+      if (
+        (i || j) &&
+        (i * 7 + j * 3) % 23 < [12, 16, 8, 14, 19, 10, 15][j % 7] &&
+        (i < 20 || j > 9)
+      )
+        g.visits.push({
+          member: m.id,
+          date: day(-j),
+          time:
+            7 + (i % 5) + ":" + String((i * 3) % 60).padStart(2, "0") + " am",
+        });
+  });
+  g.payments.sort((a, b) => b.date.localeCompare(a.date));
+  save(g);
+}
+if (process.env.NO_DEMO !== "1") {
+  db.exec("BEGIN");
+  demo();
+  db.exec("COMMIT");
+}
+const attempts = new Map(),
+  qr = new Map();
+function api(req, res, b) {
+  const token = req.headers.cookie?.match(/(?:^|; )gf=([a-f0-9]+)/)?.[1] || "";
+  const cookie = (t) =>
+    res.setHeader(
+      "Set-Cookie",
+      "gf=" +
+        t +
+        "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
+        (t ? 43200 : 0) +
+        (process.env.SECURE ? " ; Secure" : ""),
+    );
+  let user = get(
+    "SELECT users.* FROM sessions JOIN users USING(email) WHERE token=? AND until>?",
+    token,
+    Date.now(),
+  );
+  const action = b.action;
+  if (action === "logout") {
+    run("DELETE FROM sessions WHERE token=?", token);
+    cookie("");
+    return { demo: process.env.NO_DEMO !== "1" };
+  }
+  if (["register", "join", "login", "scan"].includes(action)) {
+    const key = req.socket.remoteAddress + ":" + Math.floor(Date.now() / 60000);
+    attempts.set(key, (attempts.get(key) || 0) + 1);
+    check(attempts.get(key) <= 40, "Please try again in a minute");
+  }
+  if (["register", "join", "login"].includes(action)) {
+    if (action === "login") {
+      user = get(
+        "SELECT * FROM users WHERE email=?",
+        field(b.email, 180).toLowerCase(),
+      );
+      check(
+        user && password(b.password, user.hash.split(":")[0]) === user.hash,
+        "Incorrect email or password",
+      );
+    } else {
+      const g =
+        action === "register"
+          ? create(b.gym)
+          : JSON.parse(
+              get(
+                "SELECT data FROM gyms WHERE id=?",
+                field(b.code).toUpperCase(),
+              )?.data || "null",
+            );
+      check(g, "Gym code not found");
+      const u = person(g, b, action === "register" ? "Owner" : "Member");
+      save(g);
+      user = { gym: g.code, id: u.id, email: u.email };
+    }
+    const t = uid();
+    run("DELETE FROM sessions WHERE token=? OR until<=?", token, Date.now());
+    run(
+      "INSERT INTO sessions VALUES(?,?,?)",
+      t,
+      user.email,
+      Date.now() + 43200000,
+    );
+    cookie(t);
+  }
+  if (process.env.NO_DEMO === "1" && user?.gym === "DEMO") user = null;
+  if (!user) return { demo: process.env.NO_DEMO !== "1" };
+  const g = JSON.parse(get("SELECT data FROM gyms WHERE id=?", user.gym).data),
+    me = g.people.find((x) => x.id === user.id);
+  const owner = me.role === "Owner",
+    desk = owner || me.role === "Reception",
+    trainer = me.role === "Trainer";
+  const m = g.people.find((x) => x.id === b.member && x.role === "Member");
+  const permit = (ok) => check(ok, "Access denied");
+  if (action === "password") {
+    check(g.code !== "DEMO", "Demo passwords are fixed");
+    check(
+      password(b.old, user.hash.split(":")[0]) === user.hash,
+      "Incorrect current password",
+    );
+    run(
+      "UPDATE users SET hash=? WHERE email=?",
+      password(b.password),
+      me.email,
+    );
+    run("DELETE FROM sessions WHERE email=? AND token<>?", me.email, token);
+  }
+  if (action === "weight") {
+    permit(me.role === "Member");
+    check(+b.kg > 0 && +b.kg <= 700, "Check weight");
+    me.weights = { ...me.weights, [day()]: +b.kg };
+    save(g);
+  }
+  if (action === "add") {
+    permit(
+      desk &&
+        (b.role === "Member" ||
+          (owner && ["Trainer", "Reception"].includes(b.role))),
+    );
+    person(g, b, b.role);
+  }
+  if (action === "pay") {
+    permit(desk && m);
+    pay(g, m, +b.amount, +b.days, b.method);
+  }
+  if (action === "assign") {
+    permit(
+      owner &&
+        m &&
+        (!b.trainer ||
+          g.people.some((x) => x.id === b.trainer && x.role === "Trainer")),
+    );
+    m.trainer = b.trainer;
+  }
+  if (action === "plan") {
+    permit(m && (owner || (trainer && m.trainer === me.id)));
+    m.workout = field(b.workout, 3000);
+    m.diet = field(b.diet, 3000);
+  }
+  if (action === "qr") {
+    permit(desk);
+    let q = qr.get(g.code);
+    if (!q || q.until < Date.now()) {
+      q = {
+        pin: String(crypto.randomInt(100000, 1000000)),
+        until: Date.now() + 60000,
+      };
+      qr.set(g.code, q);
+    }
+    return q;
+  }
+  if (action === "scan" || action === "visit") {
+    const who = action === "scan" ? me : m;
+    if (action === "scan") {
+      const q = qr.get(g.code);
+      permit(me.role === "Member");
+      check(
+        q && q.until > Date.now() && q.pin === b.pin,
+        "Invalid or expired code",
+      );
+    } else permit(desk && m);
+    check(who.expiry >= day(), "Membership inactive. Record a payment first.");
+    check(
+      !g.visits.some((x) => x.member === who.id && x.date === day()),
+      "Already checked in today",
+    );
+    g.visits.unshift({
+      date: day(),
+      member: who.id,
+      time: new Date().toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    });
+  }
+  if (["add", "pay", "assign", "plan", "scan", "visit"].includes(action))
+    save(g);
+  const people = g.people
+    .filter(
+      (x) =>
+        desk ||
+        x === me ||
+        (trainer ? x.trainer === me.id : x.id === me.trainer),
+    )
+    .map((x) => {
+      if (x === me || owner || trainer || (!desk && x.role === "Member"))
+        return x;
+      if (!desk) return { name: x.name, id: x.id, role: x.role };
+      const { workout, diet, weights, ...rest } = x;
+      return rest;
+    });
+  return {
+    demo: g.code === "DEMO",
+    name: g.name,
+    code: desk ? g.code : null,
+    today: day(),
+    me,
+    people,
+    payments: trainer
+      ? []
+      : g.payments.filter((x) => desk || x.member === me.id),
+    visits: g.visits.filter((x) => people.some((p) => p.id === x.member)),
+  };
+}
+const mime = {
+  html: "text/html",
+  js: "text/javascript",
+  css: "text/css",
+  png: "image/png",
+  woff2: "font/woff2",
+  webmanifest: "application/manifest+json",
+};
+http
+  .createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (req.url === "/api") {
+      res.setHeader("Content-Type", "application/json");
+      try {
+        check(
+          req.method === "POST" &&
+            req.headers["content-type"] === "application/json" &&
+            (!req.headers.origin ||
+              new URL(req.headers.origin).host === req.headers.host),
+          "Invalid request",
+        );
+        let raw = "";
+        req.setEncoding("utf8");
+        for await (const c of req) {
+          raw += c;
+          check(raw.length < 20000, "Request too large");
+        }
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const result = api(req, res, JSON.parse(raw));
+          db.exec("COMMIT");
+          res.end(JSON.stringify(result));
+        } catch (e) {
+          db.exec("ROLLBACK");
+          throw e;
+        }
+      } catch (e) {
+        res.statusCode = 400;
+        res.end(
+          JSON.stringify({ error: e.code ? "Unable to save data" : e.message }),
+        );
+      }
+      return;
+    }
+    const file = req.url === "/" ? "index.html" : req.url.slice(1);
+    if (
+      !/^[\w.-]+$/.test(file) ||
+      !mime[file.split(".").pop()] ||
+      !fs.existsSync("public/" + file)
+    ) {
+      res.writeHead(404);
+      return res.end();
+    }
+    res.setHeader("Content-Type", mime[file.split(".").pop()]);
+    fs.createReadStream("public/" + file).pipe(res);
+  })
+  .listen(process.env.PORT || 3000, process.env.HOST || "127.0.0.1", () =>
+    console.log(
+      "GymNexaGen ready at http://localhost:" + (process.env.PORT || 3000),
+    ),
+  );

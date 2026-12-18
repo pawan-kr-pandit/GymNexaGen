@@ -1,0 +1,1114 @@
+import React, { useState as state, useEffect as effect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutDashboard,
+  Users,
+  ScanLine,
+  Wallet,
+  CalendarClock,
+  Dumbbell,
+  LogOut,
+  Plus,
+  Menu,
+  X,
+  ArrowUpRight,
+  Sun,
+  Moon,
+  Download,
+  Search,
+  Check,
+  ChevronRight,
+  ChartNoAxesCombined,
+  UserCheck,
+  IndianRupee,
+  Building2,
+  CalendarDays,
+  Printer,
+  Activity,
+  QrCode,
+  IdCard,
+} from "lucide-react";
+import QR from "qrcode";
+import jsQR from "jsqr";
+import * as XLSX from "xlsx";
+import "./style.css";
+const money = (n) => "₹" + n.toLocaleString("en-IN"),
+  date = (s) =>
+    s
+      ? new Date(s).toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "UTC",
+        })
+      : "No plan";
+const initials = (s) =>
+  s
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+const logo = (
+  <div className="logo">
+    <img width="36" src="/192.png" />
+    GymNexaGen
+  </div>
+);
+async function api(action, data = {}) {
+  const r = await fetch("/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...data, action }),
+  });
+  const v = await r.json();
+  if (v.error) throw Error(v.error);
+  return v;
+}
+function Field({ label, name, type = "text", options, ...props }) {
+  return (
+    <label>
+      {label}
+      {options ? (
+        <select name={name} {...props}>
+          {options.map((x) => (
+            <option key={x[0]} value={x[0]}>
+              {x[1]}
+            </option>
+          ))}
+        </select>
+      ) : type === "area" ? (
+        <textarea name={name} required rows="5" maxLength="3000" {...props} />
+      ) : (
+        <input
+          type={type}
+          required
+          name={name}
+          maxLength={type === "password" ? 128 : 80}
+          {...props}
+        />
+      )}
+    </label>
+  );
+}
+const identity = (
+  <>
+    <Field name="name" label="Full name" />
+    <Field type="email" label="Email address" name="email" />
+    <Field
+      name="password"
+      label="Password"
+      type="password"
+      minLength="8"
+      placeholder="At least 8 characters"
+    />
+  </>
+);
+function Auth({ act, demo, busy }) {
+  const [mode, set] = state("login");
+  return (
+    <div className="auth">
+      <section>
+        {logo}
+        <div>
+          <small>CLUB MANAGEMENT / 01</small>
+          <h1>
+            Your gym.
+            <br />
+            <em>In motion.</em>
+          </h1>
+          <p>Members, training and payments in one place.</p>
+        </div>
+        <div className="stripes">
+          {Array.from({ length: 16 }, (_, i) => (
+            <i
+              key={i}
+              style={{ height: 40 + Math.sin(i * 0.44 + 4) * 32 + "%" }}
+            />
+          ))}
+        </div>
+      </section>
+      <form onSubmit={(e) => act(mode, e)}>
+        <h2>
+          {
+            {
+              login: "Welcome back",
+              register: "Create your gym",
+              join: "Join a gym",
+            }[mode]
+          }
+        </h2>
+        {mode === "register" && <Field name="gym" label="Gym name" />}
+        {mode === "join" && (
+          <Field name="code" label="Gym code from reception" />
+        )}
+        {mode === "login" ? (
+          <>
+            <Field type="email" name="email" label="Email address" />
+            <Field name="password" type="password" label="Password" />
+          </>
+        ) : (
+          identity
+        )}
+        <button disabled={busy} className="primary">
+          {mode === "login" ? "Sign in" : "Create account"}
+          <ArrowUpRight />
+        </button>
+        <div className="row">
+          {["login", "register", "join"]
+            .filter((x) => x !== mode)
+            .map((x) => (
+              <button
+                type="button"
+                className="link"
+                key={x}
+                onClick={() => set(x)}
+              >
+                {
+                  {
+                    login: "Sign in",
+                    join: "Join a gym",
+                    register: "Create a gym",
+                  }[x]
+                }
+              </button>
+            ))}
+        </div>
+        {demo && (
+          <div className="demo">
+            <small>EXPLORE THE DEMO</small>
+            <div className="grid grid-cols-2 gap-2">
+              {Object.entries({
+                Owner: "owner",
+                Reception: "desk",
+                Trainer: "trainer",
+                Member: "member",
+              }).map(([role, id]) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    act("login", {
+                      email: id + "@demo.test",
+                      password: "GymNexaGen123",
+                    })
+                  }
+                >
+                  {role}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}
+function LiveQR() {
+  const [v, set] = state({});
+  effect(() => {
+    let live = true;
+    async function load() {
+      try {
+        const q = await api("qr");
+        const src = await QR.toDataURL(q.pin, { width: 250 });
+        if (live) set({ ...q, src });
+      } catch {
+        set({});
+      }
+    }
+    load();
+    const t = setInterval(load, 2000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, []);
+  return (
+    <div className="center">
+      {v.src && <img src={v.src} />}
+      <h2>{v.pin || "Connecting…"}</h2>
+      <p>
+        Scan in the member panel or enter this code. Refreshes every minute.
+      </p>
+    </div>
+  );
+}
+function Camera({ scan }) {
+  const ref = useRef(),
+    [msg, set] = state("Allow camera access or enter the code below.");
+  effect(() => {
+    let stream,
+      t,
+      dead = false;
+    async function start() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+        });
+        if (dead) return stream.getTracks().forEach((x) => x.stop());
+        const video = ref.current;
+        video.srcObject = stream;
+        await video.play();
+        if (dead) return;
+        const c = document.createElement("canvas"),
+          ctx = c.getContext("2d", { willReadFrequently: true });
+        c.width = 480;
+        c.height = 360;
+        t = setInterval(() => {
+          ctx.drawImage(video, 0, 0, 480, 360);
+          const q = jsQR(ctx.getImageData(0, 0, 480, 360).data, 480, 360);
+          if (q && /^\d{6}$/.test(q.data)) {
+            clearInterval(t);
+            scan(q.data);
+          }
+        }, 350);
+      } catch {
+        set("Camera unavailable. Enter the reception code.");
+      }
+    }
+    start();
+    return () => {
+      dead = true;
+      clearInterval(t);
+      stream?.getTracks().forEach((x) => x.stop());
+    };
+  }, []);
+  return (
+    <>
+      <video muted playsInline ref={ref} />
+      <p>{msg}</p>
+    </>
+  );
+}
+function App() {
+  const [d, set] = state(null),
+    [tab, go] = state("Overview"),
+    [modal, open] = state(""),
+    [selected, pick] = state(""),
+    [q, search] = state(""),
+    [light, theme] = state(localStorage.theme === "light"),
+    [menu, toggle] = state(false),
+    [msg, tell] = state(""),
+    [busy, lock] = state(false),
+    [range, period] = state(7),
+    [bmi, calc] = state("");
+  const timer = useRef();
+  function note(s) {
+    tell(s);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => tell(""), 4000);
+  }
+  async function act(action, data = {}) {
+    if (data.preventDefault) {
+      data.preventDefault();
+      data = Object.fromEntries(new FormData(data.target));
+    }
+    if (busy) return;
+    lock(true);
+    try {
+      const r = await api(action, data);
+      set(r);
+      open("");
+      if (!r.me || ["login", "join", "register"].includes(action))
+        nav("Overview");
+      if (!["login", "logout", "load"].includes(action))
+        note(
+          action === "scan" || action === "visit"
+            ? "Checked in successfully"
+            : "Saved successfully",
+        );
+    } catch (e) {
+      note(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  effect(() => {
+    act("load");
+  }, []);
+  effect(() => {
+    if (!d?.me) return;
+    let live = true;
+    const t = setInterval(async () => {
+      try {
+        const r = await api("load");
+        if (live) set(r);
+      } catch {}
+    }, 15000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [d]);
+  function nav(t) {
+    go(t);
+    search("");
+    toggle(false);
+    open("");
+  }
+  function show(t, id = "") {
+    pick(id);
+    open(t);
+  }
+  const toast = msg && (
+    <div role="status" className="toast">
+      {msg}
+    </div>
+  );
+  if (!d)
+    return (
+      <div className="center">
+        {toast}
+        <button onClick={() => act("load")}>
+          {busy ? "Connecting…" : "Reconnect"}
+        </button>
+      </div>
+    );
+  if (!d.me)
+    return (
+      <>
+        {toast}
+        <Auth act={act} demo={d.demo} busy={busy} />
+      </>
+    );
+  const { me, people, today, visits, payments } = d,
+    owner = me.role === "Owner",
+    desk = owner || me.role === "Reception",
+    member = me.role === "Member",
+    coach = me.role === "Trainer";
+  const members = people.filter((x) => x.role === "Member"),
+    staff = people.filter((x) => x.role !== "Member"),
+    person = (id) => people.find((x) => x.id === id),
+    m = person(selected),
+    receipt = payments.find((x) => x.id === selected);
+  const offset = (n) =>
+    new Date(Date.parse(today) + 86400000 * n).toISOString().slice(0, 10);
+  const active = (x) => x.expiry >= today,
+    due = members
+      .filter((x) => !x.expiry || x.expiry <= offset(7))
+      .sort((a, b) => (a.expiry || "").localeCompare(b.expiry || ""));
+  const last = (x) =>
+      visits
+        .filter((v) => v.member === x.id)
+        .map((v) => v.date)
+        .sort()
+        .pop(),
+    absent = members.filter(
+      (x) => active(x) && (last(x) || x.joined) <= offset(-7),
+    );
+  const here = visits.filter((x) => x.date === today),
+    paid = (arr) => arr.reduce((s, x) => s + x.amount, 0);
+  const tabs = [
+    ["Overview", LayoutDashboard],
+    ...(!member ? [[coach ? "My members" : "Members", Users]] : []),
+    ["Attendance", ScanLine],
+    ...(!coach ? [["Payments", Wallet]] : []),
+    ...(desk ? [["Renewals", CalendarClock]] : []),
+    ...(owner
+      ? [
+          ["Inactive", Activity],
+          ["Team", Dumbbell],
+          ["Reports", ChartNoAxesCombined],
+        ]
+      : []),
+    ...(member
+      ? [
+          ["Training", Dumbbell],
+          ["My ID", IdCard],
+        ]
+      : []),
+  ];
+  const link = (t, label) => (
+    <button className="link" onClick={() => nav(t)}>
+      {label}
+      <ChevronRight />
+    </button>
+  );
+  const avatar = (x) => (
+    <span className={"ava a" + (x.name.charCodeAt(0) % 4)}>
+      {initials(x.name)}
+    </span>
+  );
+  function list(arr, mode = "members") {
+    const filtered = arr.filter((x) =>
+      (x.name + " " + x.email).toLowerCase().includes(q.toLowerCase()),
+    );
+    return (
+      <div>
+        {filtered.map((x) => (
+          <div className="item" key={x.id}>
+            {avatar(x)}
+            <div className="grow">
+              <strong>{x.name}</strong>
+              <p>
+                {mode === "renew"
+                  ? date(x.expiry)
+                  : mode === "absent"
+                    ? "Last visit • " + (last(x) ? date(last(x)) : "Never")
+                    : x.email}
+              </p>
+            </div>
+            {x.role !== "Member" ? (
+              <span className="pill">{x.role}</span>
+            ) : (
+              <>
+                {mode !== "renew" && (
+                  <span className={"pill " + (!active(x) ? "warn" : "")}>
+                    {active(x) ? "Active" : x.expiry ? "Expired" : "Pending"}
+                  </span>
+                )}
+                <button
+                  onClick={() =>
+                    show(
+                      mode === "renew"
+                        ? "Record payment"
+                        : coach
+                          ? "Training plan"
+                          : "Member details",
+                      x.id,
+                    )
+                  }
+                >
+                  {mode === "renew" ? (
+                    "Renew"
+                  ) : coach ? (
+                    "Edit plan"
+                  ) : (
+                    <ChevronRight />
+                  )}
+                </button>
+              </>
+            )}
+          </div>
+        ))}
+        {!filtered.length && <p className="empty">No members to show</p>}
+      </div>
+    );
+  }
+  function ledger(arr) {
+    return arr.length ? (
+      arr.map((x) => (
+        <div key={x.id} className="item">
+          {avatar(person(x.member))}
+          <div className="grow">
+            <strong>{person(x.member).name}</strong>
+            <p>
+              {date(x.date)} · {x.method} · {x.days} days
+            </p>
+          </div>
+          <b>{money(x.amount)}</b>
+          <button onClick={() => show("Receipt", x.id)}>Receipt</button>
+        </div>
+      ))
+    ) : (
+      <p className="empty">No payments yet</p>
+    );
+  }
+  const rows = Array.from({ length: range }, (_, i) => {
+    const day = offset(i - range + 1);
+    return {
+      day,
+      n: visits.filter((v) => v.date === day).length,
+      total: paid(payments.filter((v) => v.date === day)),
+    };
+  });
+  const max = Math.max(1, ...rows.map((x) => x.n));
+  function exportFile() {
+    const book = XLSX.utils.book_new();
+    for (const [name, arr] of Object.entries({
+      Daily: rows.map((x) => ({ Date: x.day, Visits: x.n, INR: x.total })),
+      Members: members.map((x) => ({
+        Name: x.name,
+        Email: x.email,
+        Expiry: x.expiry,
+        LastVisit: last(x),
+      })),
+      Payments: payments.map((x) => ({ ...x, member: person(x.member).name })),
+      Attendance: visits.map((x) => ({ ...x, member: person(x.member).name })),
+    }))
+      XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(arr), name);
+    XLSX.writeFile(book, "GymNexaGen-" + today + ".xlsx");
+  }
+  const head = (
+    <div className="row title">
+      <div>
+        <h1>{tab}</h1>
+        <p>
+          {tab === "Overview"
+            ? "Welcome back, " + me.name.split(" ")[0] + "."
+            : tab === "Inactive"
+              ? "Active members away for at least 7 days"
+              : tab === "Renewals"
+                ? "Pending, expired or due in the next 7 days"
+                : d.name}
+        </p>
+      </div>
+      {desk && ["Members", "Overview", "Team"].includes(tab) && (
+        <button
+          className="primary"
+          onClick={() => show(tab === "Team" ? "Add staff" : "Add member")}
+        >
+          <Plus />
+          {tab === "Team" ? "Add staff" : "Add member"}
+        </button>
+      )}
+      {desk && tab === "Payments" && (
+        <button className="primary" onClick={() => show("Record payment")}>
+          <Plus />
+          Payment
+        </button>
+      )}
+      {tab === "Reports" && (
+        <button className="primary" onClick={exportFile}>
+          <Download />
+          Excel
+        </button>
+      )}
+    </div>
+  );
+  const stats = (
+    <div className="stats">
+      {[
+        [Users, "Active members", members.filter(active).length, "Members"],
+        [UserCheck, "Check-ins today", here.length, "Attendance"],
+        [
+          IndianRupee,
+          "Revenue this month",
+          money(
+            paid(payments.filter((x) => x.date.startsWith(today.slice(0, 7)))),
+          ),
+          "Payments",
+        ],
+        [CalendarClock, "Renewals due", due.length, "Renewals"],
+      ].map(([Icon, label, value, t]) => (
+        <button className="stat" key={label} onClick={() => nav(t)}>
+          <div className="row">
+            <Icon />
+            <ArrowUpRight />
+          </div>
+          <b>{value}</b>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  const chart = (
+    <article>
+      <div className="row">
+        <h3>Attendance</h3>
+        <select
+          aria-label="Chart range"
+          value={range}
+          onChange={(e) => period(+e.target.value)}
+        >
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+        </select>
+      </div>
+      <div className="bars">
+        {rows.map(({ day, n }, i) => (
+          <div key={day} title={date(day) + " • " + n + " visits"}>
+            <i style={{ height: Math.max(1, (n / max) * 85) + "%" }}>
+              {range === 7 && <b>{n}</b>}
+            </i>
+            <small>
+              {range === 7
+                ? new Date(day).toLocaleDateString("en", {
+                    weekday: "short",
+                    timeZone: "UTC",
+                  })
+                : i % 6 === 0
+                  ? day.slice(8)
+                  : ""}
+            </small>
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+  const filter = (
+    <div className="filter">
+      <Search />
+      <input
+        placeholder="Search by name or email"
+        value={q}
+        onChange={(e) => search(e.target.value)}
+      />
+    </div>
+  );
+  const checkin = desk ? (
+    <div className="flex flex-wrap gap-2">
+      <button className="primary" onClick={() => show("Attendance QR")}>
+        <QrCode />
+        Show QR
+      </button>
+      <button onClick={() => show("Check in")}>Manual check-in</button>
+    </div>
+  ) : member ? (
+    <button
+      className="primary"
+      disabled={!!here.length}
+      onClick={() => show("Scan QR")}
+    >
+      <ScanLine />
+      {here.length ? "Checked in today" : "Scan to check in"}
+    </button>
+  ) : null;
+  const plans = (
+    <div className="pair">
+      {[
+        ["Workout plan", me.workout],
+        ["Diet plan", me.diet],
+      ].map(([n, v]) => (
+        <article key={n}>
+          <h3>{n}</h3>
+          <p className="pre">{v || "No plan assigned yet."}</p>
+        </article>
+      ))}
+    </div>
+  );
+  const card = (
+    <article className="pass">
+      <small>{d.name} / MEMBER ID</small>
+      <h2>{me.name}</h2>
+      <b>GF-{me.id.slice(0, 8).toUpperCase()}</b>
+      <p>
+        {active(me)
+          ? "Valid through " + date(me.expiry)
+          : "Membership inactive"}
+      </p>
+    </article>
+  );
+  const choose = (
+    <Field
+      label="Member"
+      name="member"
+      required
+      defaultValue={selected}
+      options={[
+        ["", "Select member"],
+        ...members.map((x) => [x.id, x.name + " • " + x.email]),
+      ]}
+    />
+  );
+  const form = (action, children) => (
+    <form onSubmit={(e) => act(action, e)}>
+      {children}
+      <button disabled={busy} className="primary">
+        <Check />
+        {["visit", "scan"].includes(action) ? "Check in" : "Save"}
+      </button>
+    </form>
+  );
+  return (
+    <div className={light ? "light shell" : "shell"}>
+      {toast}
+      {menu && <div className="shade" onClick={() => toggle(false)} />}
+      <aside className={menu ? "visible" : ""}>
+        {logo}
+        <div className="club">
+          <Building2 />
+          <div>
+            <strong>{d.name}</strong>
+            <p>{d.code ? "Join code • " + d.code : me.role}</p>
+          </div>
+        </div>
+        <small>WORKSPACE</small>
+        {tabs.map(([name, Icon]) => (
+          <button
+            className={name === tab ? "current" : ""}
+            key={name}
+            onClick={() => nav(name)}
+          >
+            <Icon />
+            {name}
+            {name === "Renewals" && due.length > 0 && <b>{due.length}</b>}
+          </button>
+        ))}
+        {!d.demo && (
+          <button
+            onClick={() => {
+              toggle(false);
+              show("Change password");
+            }}
+          >
+            Change password
+          </button>
+        )}
+        <div className="account">
+          {avatar(me)}
+          <div>
+            <strong>{me.name}</strong>
+            <p>{me.role}</p>
+          </div>
+          <button aria-label="Sign out" onClick={() => act("logout")}>
+            <LogOut />
+          </button>
+        </div>
+      </aside>
+      <main>
+        <header className="row">
+          <button
+            className="mobile"
+            aria-label="Open menu"
+            onClick={() => toggle(true)}
+          >
+            <Menu />
+          </button>
+          <span>
+            <CalendarDays />
+            {date(today)}
+          </span>
+          <div className="flex gap-2">
+            {desk && (
+              <button onClick={() => show("Attendance QR")}>
+                <QrCode />
+                Attendance QR
+              </button>
+            )}
+            <button
+              aria-label="Switch theme"
+              onClick={() => {
+                localStorage.theme = light ? "dark" : "light";
+                theme(!light);
+              }}
+            >
+              {light ? <Moon /> : <Sun />}
+            </button>
+          </div>
+        </header>
+        {head}
+        {desk && tab === "Overview" && (
+          <>
+            {stats}
+            <div className="split">
+              {chart}
+              <article>
+                <div className="row">
+                  <h3>Renewals due</h3>
+                  {link("Renewals", "View all")}
+                </div>
+                {list(due.slice(0, 4), "renew")}
+              </article>
+            </div>
+            <article>
+              <div className="row">
+                <h3>Recent payments</h3>
+                {link("Payments", "View all")}
+              </div>
+              {ledger(payments.slice(0, 4))}
+            </article>
+          </>
+        )}
+        {member && tab === "Overview" && (
+          <>
+            {card}
+            {active(me) && me.expiry <= offset(7) && (
+              <article>
+                Renewal reminder • Your membership ends on {date(me.expiry)}.
+                Contact reception to renew.
+              </article>
+            )}
+            {checkin}
+            {plans}
+          </>
+        )}
+        {member && tab === "My ID" && card}
+        {member && tab === "Training" && (
+          <>
+            {plans}
+            <article>
+              <h3>Weight history</h3>
+              {form(
+                "weight",
+                <Field
+                  name="kg"
+                  label="Today's weight (kg)"
+                  type="number"
+                  step="0.1"
+                  min="1"
+                  max="700"
+                />,
+              )}
+              {Object.entries(me.weights || {})
+                .reverse()
+                .map(([day, w]) => (
+                  <p key={day}>
+                    {date(day)} • {w} kg
+                  </p>
+                ))}
+            </article>
+            <article>
+              <h3>BMI calculator</h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.target);
+                  calc((+f.get("kg") / (+f.get("cm") / 100) ** 2).toFixed(1));
+                }}
+              >
+                <Field
+                  label="Height (cm)"
+                  type="number"
+                  name="cm"
+                  min="1"
+                  step="any"
+                />
+                <Field
+                  label="Weight (kg)"
+                  name="kg"
+                  type="number"
+                  min="1"
+                  step="any"
+                />
+                <button>Calculate BMI</button>
+                {bmi && <b>BMI • {bmi}</b>}
+              </form>
+            </article>
+          </>
+        )}
+        {((coach && tab === "Overview") ||
+          ["My members", "Members", "Inactive", "Team", "Renewals"].includes(
+            tab,
+          )) && (
+          <article>
+            {filter}
+            {list(
+              tab === "Team"
+                ? staff
+                : tab === "Renewals"
+                  ? due
+                  : tab === "Inactive"
+                    ? absent
+                    : members,
+              tab === "Renewals"
+                ? "renew"
+                : tab === "Inactive"
+                  ? "absent"
+                  : "members",
+            )}
+          </article>
+        )}
+        {tab === "Attendance" && (
+          <>
+            {checkin}
+            {chart}
+            <article>
+              <h3>Visit history</h3>
+              {!visits.length && <p>No check-ins yet</p>}
+              {[...visits]
+                .sort((a, b) => b.date.localeCompare(a.date))
+                .map((v) => (
+                  <div className="item" key={v.member + v.date}>
+                    {avatar(person(v.member))}
+                    <strong className="grow">{person(v.member).name}</strong>
+                    <p>
+                      {date(v.date)} · {v.time}
+                    </p>
+                  </div>
+                ))}
+            </article>
+          </>
+        )}
+        {tab === "Payments" && <article>{ledger(payments)}</article>}
+        {tab === "Reports" && (
+          <>
+            {stats}
+            {chart}
+            <article>
+              <h3>Daily totals</h3>
+              {[...rows].reverse().map((x) => (
+                <div className="item" key={x.day}>
+                  <strong className="grow">{date(x.day)}</strong>
+                  <p>{x.n} visits</p>
+                  <b>{money(x.total)}</b>
+                </div>
+              ))}
+            </article>
+          </>
+        )}
+      </main>
+      {modal && (
+        <div className="overlay">
+          <article role="dialog">
+            <div className="row">
+              <h3>{modal}</h3>
+              <button aria-label="Close" onClick={() => open("")}>
+                <X />
+              </button>
+            </div>
+            {modal === "Change password" &&
+              form(
+                "password",
+                <>
+                  <Field label="Current password" name="old" type="password" />
+                  <Field
+                    label="New password"
+                    name="password"
+                    type="password"
+                    minLength="8"
+                  />
+                </>,
+              )}
+            {modal === "Add member" &&
+              form(
+                "add",
+                <>
+                  {identity}
+                  <input type="hidden" name="role" value="Member" />
+                </>,
+              )}
+            {modal === "Add staff" &&
+              form(
+                "add",
+                <>
+                  {identity}
+                  <Field
+                    name="role"
+                    label="Role"
+                    options={["Trainer", "Reception"].map((x) => [x, x])}
+                  />
+                </>,
+              )}
+            {modal === "Record payment" &&
+              form(
+                "pay",
+                <>
+                  {choose}
+                  <Field
+                    type="number"
+                    label="Amount received (₹)"
+                    name="amount"
+                    min="1"
+                  />
+                  <Field
+                    name="days"
+                    type="number"
+                    label="Membership days"
+                    min="1"
+                    max="730"
+                    defaultValue="30"
+                  />
+                  <Field
+                    name="method"
+                    label="Paid by"
+                    options={["Cash", "UPI", "Card"].map((x) => [x, x])}
+                  />
+                  <p>
+                    Records a payment already received and extends membership.
+                  </p>
+                </>,
+              )}
+            {modal === "Attendance QR" && <LiveQR />}
+            {modal === "Scan QR" &&
+              form(
+                "scan",
+                <>
+                  <Camera scan={(pin) => act("scan", { pin })} />
+                  <Field
+                    label="6-digit check-in code"
+                    name="pin"
+                    pattern="[0-9]{6}"
+                  />
+                </>,
+              )}
+            {modal === "Check in" && form("visit", choose)}
+            {modal === "Member details" && m && (
+              <>
+                <h2>{m.name}</h2>
+                <p>{m.email}</p>
+                <p>Expiry • {date(m.expiry)}</p>
+                <p>Trainer • {person(m.trainer)?.name || "Unassigned"}</p>
+                <div className="flex flex-wrap gap-2 my-4">
+                  <button
+                    className="primary"
+                    onClick={() => open("Record payment")}
+                  >
+                    Record payment
+                  </button>
+                  <button onClick={() => act("visit", { member: m.id })}>
+                    Check in
+                  </button>
+                  {owner && (
+                    <button onClick={() => open("Training plan")}>
+                      Training plan
+                    </button>
+                  )}
+                </div>
+                {owner &&
+                  form(
+                    "assign",
+                    <>
+                      <input type="hidden" name="member" value={m.id} />
+                      <Field
+                        name="trainer"
+                        label="Assign trainer"
+                        defaultValue={m.trainer}
+                        options={[
+                          ["", "Unassigned"],
+                          ...staff
+                            .filter((x) => x.role === "Trainer")
+                            .map((x) => [x.id, x.name]),
+                        ]}
+                      />
+                    </>,
+                  )}
+              </>
+            )}
+            {modal === "Training plan" &&
+              m &&
+              form(
+                "plan",
+                <>
+                  <b>{m.name}</b>
+                  {Object.entries(m.weights || {})
+                    .slice(-5)
+                    .map(([day, w]) => (
+                      <p key={day}>
+                        {date(day)} • {w} kg
+                      </p>
+                    ))}
+                  <input type="hidden" name="member" value={m.id} />
+                  <Field
+                    type="area"
+                    label="Workout"
+                    name="workout"
+                    defaultValue={m.workout}
+                  />
+                  <Field
+                    type="area"
+                    label="Diet"
+                    name="diet"
+                    defaultValue={m.diet}
+                  />
+                </>,
+              )}
+            {modal === "Receipt" && receipt && (
+              <>
+                <h2>{d.name}</h2>
+                <p>
+                  #{receipt.id.slice(0, 10)} · {date(receipt.date)}
+                </p>
+                <h3>{person(receipt.member).name}</h3>
+                <h2>
+                  {money(receipt.amount)} · {receipt.method}
+                </h2>
+                <p>
+                  {receipt.days} days · Valid through {date(receipt.expiry)}
+                </p>
+                <button className="primary mt-5" onClick={() => window.print()}>
+                  <Printer />
+                  Print / Save PDF
+                </button>
+              </>
+            )}
+          </article>
+        </div>
+      )}
+    </div>
+  );
+}
+createRoot(document.querySelector("#root")).render(<App />);
+navigator.serviceWorker?.register("/sw.js");
