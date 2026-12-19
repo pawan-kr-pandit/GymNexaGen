@@ -747,7 +747,6 @@ function App() {
       // An old tab must never reopen a different user's workspace.
       if (entry?.account !== account) history.replaceState(root, "");
       setRoute(history.state);
-      search("");
     }
     restore();
     window.addEventListener("popstate", restore);
@@ -763,6 +762,9 @@ function App() {
       navigate({ modal: "", selected: "", layers: 0 }, true);
     }
   }, [d, modal, selected]);
+  effect(() => {
+    search("");
+  }, [account, tab]);
   function toggle(value) {
     if (value) navigate({ menu: true });
     else if (menu) back();
@@ -772,7 +774,6 @@ function App() {
       if (menu) back();
       return;
     }
-    search("");
     navigate(
       { tab: t, menu: false, modal: "", selected: "", layers: 0 },
       !!menu,
@@ -964,10 +965,44 @@ function App() {
       </button>
     );
   }
+  const membershipStatus = (x) => (
+    <span
+      className={
+        "pill " + (expired(x) ? "expired-pill" : !active(x) ? "warn" : "")
+      }
+    >
+      {active(x) ? "Active" : x.expiry ? "Expired" : "Pending"}
+    </span>
+  );
   function list(arr, mode = "members") {
+    const directory = tab === "Members";
     const filtered = arr.filter((x) =>
-      (x.name + " " + x.email).toLowerCase().includes(q.toLowerCase()),
+      (x.name + " " + x.email + (directory ? " " + memberId(x) : ""))
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
     );
+    if (!filtered.length) return <p className="empty">No members to show</p>;
+    if (directory)
+      return (
+        <div>
+          {filtered.map((x) => (
+            <button
+              key={x.id}
+              className="member-row"
+              aria-label={"View " + x.name + " " + memberId(x)}
+              onClick={() => show("Member details", x.id)}
+            >
+              <strong>{x.name}</strong>
+              <span
+                className={expired(x) ? "member-id expired-id" : "member-id"}
+              >
+                {memberId(x)}
+              </span>
+              <ChevronRight aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      );
     return (
       <div>
         {filtered.map((x) => (
@@ -988,24 +1023,12 @@ function App() {
                     ? "Last visit • " + (last(x) ? date(last(x)) : "Never")
                     : x.email}
               </p>
-              {owner && x.role === "Member" && mode === "members" && (
-                <PersonalDetails person={x} />
-              )}
             </div>
             {x.role !== "Member" ? (
               <span className="pill">{x.role}</span>
             ) : (
               <>
-                {mode !== "renew" && (
-                  <span
-                    className={
-                      "pill " +
-                      (expired(x) ? "expired-pill" : !active(x) ? "warn" : "")
-                    }
-                  >
-                    {active(x) ? "Active" : x.expiry ? "Expired" : "Pending"}
-                  </span>
-                )}
+                {mode !== "renew" && membershipStatus(x)}
                 <button
                   aria-label={
                     mode === "renew"
@@ -1038,7 +1061,6 @@ function App() {
             )}
           </div>
         ))}
-        {!filtered.length && <p className="empty">No members to show</p>}
       </div>
     );
   }
@@ -1199,7 +1221,11 @@ function App() {
     <div className="filter">
       <Search />
       <input
-        placeholder="Search by name or email"
+        placeholder={
+          tab === "Members"
+            ? "Search by name or member ID"
+            : "Search by name or email"
+        }
         value={q}
         onChange={(e) => search(e.target.value)}
       />
@@ -1745,7 +1771,10 @@ function App() {
                     </button>
                   </>
                 )}
-                {idLabel(m)}
+                <div className="row">
+                  {idLabel(m)}
+                  {membershipStatus(m)}
+                </div>
                 <dl className="member-facts">
                   <div>
                     <dt>Joined</dt>

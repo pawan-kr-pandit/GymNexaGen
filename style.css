@@ -889,3 +889,40 @@ button.danger:hover {
     margin-right: auto;
   }
 }
+.member-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 14px;
+  text-align: left;
+  padding: 16px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.member-row + .member-row {
+  border-top: 1px solid var(--line);
+}
+.member-row:hover,
+.member-row:focus-visible {
+  background: var(--soft);
+}
+.member-row strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.member-row .member-id:not(.expired-id),
+.member-row svg {
+  color: var(--muted);
+}
+@media (max-width: 540px) {
+  .member-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    padding: 12px 4px;
+  }
+  .member-row svg {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+}

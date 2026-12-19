@@ -34,7 +34,7 @@ To check attendance, open Reception in one browser and Member in a private windo
 
 ## Member profiles
 
-Both **Join a gym** and **Add member** accept an optional date of birth, address and photo. The browser crops the photo to a 320 × 320 JPEG before upload. The owner sees these fields while reviewing the request and in Members after approval. Use **Members → View → Edit profile** to update existing records. Only the member and their gym owner have API access to those fields. Photos are stored separately in the local SQLite database, with authenticated access.
+Both **Join a gym** and **Add member** accept an optional date of birth, address and photo. The browser crops the photo to a 320 × 320 JPEG before upload. The owner sees these fields while reviewing the request and in Member details after approval. The Members list shows only full names and member IDs. Expired IDs appear in red. Select a row to see contact information, membership status and actions. Use **Members → select a member → Edit profile** to update existing records. Only the member and their gym owner have API access to those fields. Photos are stored separately in the local SQLite database, with authenticated access.
 
 ## Navigation and member removal
 
