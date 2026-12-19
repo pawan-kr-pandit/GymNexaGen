@@ -737,3 +737,34 @@ button.danger:hover {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+
+.join-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.join-summary > div {
+  flex: 1;
+  min-width: 210px;
+}
+.gym-code {
+  background: var(--soft);
+  color: var(--green);
+  padding: 10px 14px;
+  border-radius: 10px;
+  letter-spacing: 2px;
+  user-select: all;
+  font-size: 15px;
+}
+@media (max-width: 650px) {
+  .request-item {
+    flex-wrap: wrap;
+  }
+  .request-item .grow {
+    flex-basis: 100%;
+  }
+  .request-item .flex {
+    margin-top: 6px;
+  }
+}

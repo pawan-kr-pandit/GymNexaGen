@@ -35,9 +35,35 @@ server.stdout.once("data", async () => {
     const g = await a("register", info("first"));
     await b("register", info("second"));
     await c("join", { ...info("member"), code: "ANYCODE" }, true);
-    await a("add", { ...info("member"), role: "Member" });
+    const request = await c("join", {
+      ...info("member"),
+      code: g.code.toLowerCase(),
+      role: "Owner",
+      ownerApproved: true,
+    });
+    assert.deepEqual(request, { submitted: true });
+    assert.deepEqual(await c("load"), {});
+    await c("login", info("member"), true);
+    const pending = await a("load");
+    assert.equal(pending.people.length, 1);
+    const applicant = pending.requests[0].id;
+    const review = { applicant, status: "pending", decision: "approve" };
+    await b("reviewRequest", review, true);
+    await a(
+      "pay",
+      { member: applicant, amount: 200, days: 30, method: "Cash" },
+      true,
+    );
+    await a("reviewRequest", { ...review, decision: "reject" });
+    await a("reviewRequest", review, true);
+    await c("login", info("member"), true);
+    await a("reviewRequest", { ...review, status: "rejected" });
+    await a("reviewRequest", review, true);
     const m = await c("login", info("member"));
     assert.equal(m.me.ownerApproved, true);
+    assert.equal(m.me.role, "Member");
+    assert.equal(m.requests, undefined);
+    assert.equal(m.code, undefined);
     const member = m.me.id;
     const fee = { member, days: 30, method: "UPI", amount: 800 };
     await b("pay", fee, true);
@@ -64,7 +90,15 @@ server.stdout.once("data", async () => {
     const remove = { member, confirm: member };
     const desk = client();
     await a("add", { ...info("desk"), role: "Reception" });
-    await desk("login", info("desk"));
+    const staff = await desk("login", info("desk"));
+    assert.equal(staff.requests, undefined);
+    await desk("reviewRequest", review, true);
+    await desk("blockMember", { member }, true);
+    await a("blockMember", { member });
+    assert.deepEqual(await c("load"), {});
+    await c("login", { ...info("member"), password: "another-password" }, true);
+    await a("approveMember", { member });
+    await c("login", { ...info("member"), password: "another-password" });
     await desk("add", { ...info("outsider"), role: "Member" }, true);
     for (const other of [b, t, c, desk])
       await other("approveMember", { member }, true);

@@ -21,7 +21,7 @@ GymNexaGen replaces a paper fee register with a shared record of who joined, who
 
 ## Roles
 
-Sign in with your own account. Owners create a gym and add staff. Only the gym owner can create member logins.
+Sign in with your own account. Owners create a gym and add staff. Members can request access using the owner’s gym code. Only the owner can grant access.
 
 | Role | Try this first |
 | --- | --- |
@@ -55,12 +55,15 @@ Open [the local dashboard](http://127.0.0.1:3000).
 1. Extract the ZIP to a writable folder. Keep all files together.
 2. Install Node.js 24 LTS from https://nodejs.org if needed.
 3. Double-click Start-GymNexaGen.bat. Leave the terminal open. If the browser does not launch, visit http://127.0.0.1:3000 after the ready message.
-4. Sign in with the account provided by your gym owner. New gym owners can register a separate gym. Use the sign-out icon beside your name to switch roles. On mobile, open the menu first.
+4. Sign in or use **Join a gym** to request access. New gym owners can register a separate gym. Use the sign-out icon beside your name to switch roles. On mobile, open the menu first.
 5. Press Ctrl+C to stop. Use the same launcher next time. Alternatively open a terminal in the folder containing server.cjs and run `node server.cjs`.
 
 ## First real gym
 
 - Choose Create a gym. Use a unique email. Each email can have one role in one gym on this server.
+- Owners can find their gym code under **Overview → Joining requests**. Members choose **Join a gym**, enter the code, their name, email and password, then select **Send request**. This does not start a session.
+- Use **Requests** to approve or reject applications. Rejected requests remain available for reconsideration. Approving grants login. Membership validity still depends on payment.
+- Use **Members → View → Block login** to revoke current sessions and stop check-ins. **Restore login** lets the member sign in again.
 - Only owners can use Members → Add member. Older member accounts need one-time approval under Members → View → Approve login. Under Team the owner can create trainers and receptionists. Share initial passwords privately and have users change them in the sidebar.
 - IDs turn red the day after expiry (India time). Expired members can sign in but cannot check in until renewal.
 - Open Members and select a member to record fees and assign a trainer. Record only money already received. The app does not charge cards or verify UPI. A new plan starts today and counts today as day one. Renewals extend the paid period. Receipts use the browser print dialog. Choose Save as PDF.

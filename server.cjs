@@ -28,7 +28,7 @@ function password(p, salt = uid()) {
   );
   return salt + ":" + crypto.scryptSync(p, salt, 64).toString("hex");
 }
-function person(g, b, role) {
+function person(g, b, role, applicant = false) {
   const email = field(b.email, 180).toLowerCase();
   check(
     /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) &&
@@ -43,7 +43,7 @@ function person(g, b, role) {
     g.code,
     u.id,
   );
-  g.people.push(u);
+  if (!applicant) g.people.push(u);
   return u;
 }
 function save(g) {
@@ -107,11 +107,25 @@ function api(req, res, b) {
     cookie("");
     return {};
   }
-  check(action !== "join", "Ask the gym owner to create your account.");
-  if (["register", "login", "scan"].includes(action)) {
+
+  if (["register", "login", "scan", "join"].includes(action)) {
     const key = req.socket.remoteAddress + ":" + Math.floor(Date.now() / 60000);
     attempts.set(key, (attempts.get(key) || 0) + 1);
     check(attempts.get(key) <= 40, "Please try again in a minute");
+  }
+  if (action === "join") {
+    const code = field(b.code, 16).toUpperCase();
+    check(/^[A-F0-9]{10}$/.test(code), "Invalid gym code.");
+    const gym = JSON.parse(
+      get("SELECT data FROM gyms WHERE id=?", code)?.data || "null",
+    );
+    check(gym, "Invalid gym code.");
+    gym.requests ||= [];
+    const applicant = person(gym, b, "Member", true);
+    // Keep applicants out of all membership and billing queries until approval.
+    gym.requests.push({ ...applicant, status: "pending" });
+    save(gym);
+    return { submitted: true };
   }
   if (["register", "login"].includes(action)) {
     if (action === "login") {
@@ -136,6 +150,14 @@ function api(req, res, b) {
         get("SELECT data FROM gyms WHERE id=?", user.gym).data,
       );
       const profile = gym.people.find((x) => x.id === user.id);
+      const request = gym.requests?.find((x) => x.id === user.id);
+      check(
+        !request,
+        request?.status === "rejected"
+          ? "Request rejected. Contact your gym owner."
+          : "Request pending. Wait for owner approval.",
+      );
+      check(!profile?.blocked, "Login blocked. Contact your gym owner.");
       check(
         profile && canSignIn(profile),
         "Ask the gym owner to approve your login.",
@@ -201,9 +223,31 @@ function api(req, res, b) {
     const added = person(g, b, b.role);
     if (added.role === "Member") added.ownerApproved = true;
   }
+  if (action === "reviewRequest") {
+    const applicant = g.requests?.find((x) => x.id === b.applicant);
+    permit(owner && applicant && ["approve", "reject"].includes(b.decision));
+    check(applicant.status === b.status, "Request changed. Refresh the list.");
+    if (b.decision === "approve") {
+      g.requests = g.requests.filter((x) => x.id !== applicant.id);
+      const { status, ...profile } = applicant;
+      g.people.push({ ...profile, joined: day(), ownerApproved: true });
+    } else {
+      permit(applicant.status === "pending");
+      applicant.status = "rejected";
+    }
+    save(g);
+  }
+  if (action === "blockMember") {
+    permit(owner && m && m.ownerApproved);
+    run("DELETE FROM sessions WHERE email=?", m.email);
+    m.blocked = true;
+    m.ownerApproved = false;
+    save(g);
+  }
   if (action === "approveMember") {
     permit(owner && m);
     run("DELETE FROM sessions WHERE email=?", m.email);
+    m.blocked = false;
     m.ownerApproved = true;
     save(g);
   }
@@ -247,6 +291,7 @@ function api(req, res, b) {
         "Invalid or expired code",
       );
     } else permit(desk && m);
+    check(canSignIn(who), "Member access is not active.");
     check(who.expiry >= day(), "Membership inactive. Record a payment first.");
     check(
       !g.visits.some((x) => x.member === who.id && x.date === day()),
@@ -279,6 +324,7 @@ function api(req, res, b) {
       return rest;
     });
   return {
+    ...(owner ? { code: g.code, requests: g.requests || [] } : {}),
     name: g.name,
     today: day(),
     me,

@@ -28,6 +28,7 @@ import {
   Printer,
   Activity,
   QrCode,
+  UserPlus,
   IdCard,
 } from "lucide-react";
 import QR from "qrcode";
@@ -134,15 +135,28 @@ function Auth({ act, busy, mode, set }) {
           {
             {
               login: "Welcome back",
+              join: "Join a gym",
               register: "Create your gym",
             }[mode]
           }
         </h2>
+        {mode === "join" && (
+          <>
+            <p>
+              Enter the code from your gym owner. You can sign in after
+              approval.
+            </p>
+            <Field
+              name="code"
+              label="Gym code"
+              autoCapitalize="characters"
+              maxLength={10}
+            />
+          </>
+        )}
         {mode === "register" && <Field name="gym" label="Gym name" />}
         {mode === "login" && (
-          <p>
-            Members and staff sign in with the account their gym owner provides.
-          </p>
+          <p>New member? Request access with your gym code.</p>
         )}
         {mode === "login" ? (
           <>
@@ -153,11 +167,15 @@ function Auth({ act, busy, mode, set }) {
           identity
         )}
         <button disabled={busy} className="primary">
-          {mode === "login" ? "Sign in" : "Create account"}
+          {mode === "login"
+            ? "Sign in"
+            : mode === "join"
+              ? "Send request"
+              : "Create account"}
           <ArrowUpRight />
         </button>
         <div className="row">
-          {["login", "register"]
+          {["login", "join", "register"]
             .filter((x) => x !== mode)
             .map((x) => (
               <button
@@ -169,7 +187,8 @@ function Auth({ act, busy, mode, set }) {
                 {
                   {
                     login: "Sign in",
-                    register: "New gym owner? Create a gym",
+                    join: "Join a gym",
+                    register: "Create a gym",
                   }[x]
                 }
               </button>
@@ -343,6 +362,17 @@ function App() {
     try {
       const r = await api(action, data);
       set(r);
+      if (action === "join") {
+        back();
+        note("Request sent. Sign in after the owner approves.");
+        return;
+      }
+      if (action === "reviewRequest") {
+        note(
+          data.decision === "approve" ? "Member approved" : "Request rejected",
+        );
+        return;
+      }
       if (action === "deleteMember") {
         history.go(-current.layers);
         note("Member deleted");
@@ -351,11 +381,13 @@ function App() {
       if (modal && action !== "load") back();
       if (!["login", "logout", "load"].includes(action))
         note(
-          action === "approveMember"
-            ? "Member login approved"
-            : action === "scan" || action === "visit"
-              ? "Checked in successfully"
-              : "Saved successfully",
+          action === "blockMember"
+            ? "Login blocked and sessions closed"
+            : action === "approveMember"
+              ? "Member login approved"
+              : action === "scan" || action === "visit"
+                ? "Checked in successfully"
+                : "Saved successfully",
         );
     } catch (e) {
       note(e.message);
@@ -399,6 +431,7 @@ function App() {
       <>
         {toast}
         <Auth
+          key={mode}
           mode={mode}
           set={(x) =>
             x === "login" ? back() : navigate({ mode: x }, mode !== "login")
@@ -444,8 +477,11 @@ function App() {
     );
   const here = visits.filter((x) => x.date === today),
     paid = (arr) => arr.reduce((s, x) => s + x.amount, 0);
+  const requests = d.requests || [];
+  const waiting = requests.filter((x) => x.status === "pending");
   const tabs = [
     ["Overview", LayoutDashboard],
+    ...(owner ? [["Requests", UserPlus]] : []),
     ...(!member ? [[coach ? "My members" : "Members", Users]] : []),
     ["Attendance", ScanLine],
     ...(!coach ? [["Payments", Wallet]] : []),
@@ -501,7 +537,9 @@ function App() {
               <strong>{x.name}</strong>
               {x.role === "Member" && idLabel(x)}
               {owner && x.role === "Member" && !x.ownerApproved && (
-                <p className="approval">Login approval needed</p>
+                <p className="approval">
+                  {x.blocked ? "Login blocked" : "Login approval needed"}
+                </p>
               )}
               <p>
                 {mode === "renew"
@@ -817,6 +855,9 @@ function App() {
           >
             <Icon />
             {name}
+            {name === "Requests" && waiting.length > 0 && (
+              <b>{waiting.length}</b>
+            )}
             {name === "Renewals" && due.length > 0 && <b>{due.length}</b>}
           </button>
         ))}
@@ -864,6 +905,83 @@ function App() {
           </div>
         </header>
         {head}
+        {owner && ["Overview", "Requests"].includes(tab) && (
+          <article className="join-summary">
+            <div>
+              <h3>Joining requests · {waiting.length} pending</h3>
+              <p>Share your gym code with new members.</p>
+            </div>
+            <strong className="gym-code">{d.code}</strong>
+            {tab === "Overview" ? (
+              link("Requests", "Review requests")
+            ) : (
+              <button disabled={busy} onClick={() => act("load")}>
+                Refresh
+              </button>
+            )}
+          </article>
+        )}
+        {owner &&
+          tab === "Requests" &&
+          ["pending", "rejected"].map((status) => {
+            const entries = requests
+              .filter((x) => x.status === status)
+              .reverse();
+            if (status === "rejected" && !entries.length) return null;
+            return (
+              <article key={status}>
+                <h3>
+                  {status === "pending"
+                    ? "Awaiting approval"
+                    : "Rejected requests"}
+                </h3>
+                {!entries.length && (
+                  <p className="empty">No pending requests</p>
+                )}
+                {entries.map((x) => (
+                  <div className="item request-item" key={x.id}>
+                    {avatar(x)}
+                    <div className="grow">
+                      <strong>{x.name}</strong>
+                      <p>
+                        {x.email} · {date(x.joined)}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      {status === "pending" && (
+                        <button
+                          className="danger"
+                          disabled={busy}
+                          onClick={() =>
+                            act("reviewRequest", {
+                              applicant: x.id,
+                              decision: "reject",
+                              status,
+                            })
+                          }
+                        >
+                          Reject
+                        </button>
+                      )}
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() =>
+                          act("reviewRequest", {
+                            applicant: x.id,
+                            decision: "approve",
+                            status,
+                          })
+                        }
+                      >
+                        Approve
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </article>
+            );
+          })}
         {desk && tab === "Overview" && (
           <>
             {stats}
@@ -1134,6 +1252,21 @@ function App() {
                 <p>{m.email}</p>
                 {idLabel(m)}
                 <p>Expiry • {date(m.expiry)}</p>
+                {owner && m.ownerApproved && (
+                  <div className="approval-box">
+                    <p>
+                      Blocking signs this member out and prevents login and
+                      check-in until restored.
+                    </p>
+                    <button
+                      className="danger"
+                      disabled={busy}
+                      onClick={() => act("blockMember", { member: m.id })}
+                    >
+                      Block login
+                    </button>
+                  </div>
+                )}
                 {owner && !m.ownerApproved && (
                   <div className="approval-box">
                     <p>
@@ -1144,7 +1277,7 @@ function App() {
                       disabled={busy}
                       onClick={() => act("approveMember", { member: m.id })}
                     >
-                      Approve login
+                      {m.blocked ? "Restore login" : "Approve login"}
                     </button>
                   </div>
                 )}

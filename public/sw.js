@@ -1,7 +1,7 @@
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
-      .open("gymnexagen-v4")
+      .open("gymnexagen-v5")
       .then((c) =>
         c.addAll([
           "/",
@@ -26,8 +26,8 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     Promise.all(
-      ["gymnexagen-v1", "gymnexagen-v2", "gymnexagen-v3"].map((key) =>
-        caches.delete(key),
+      ["gymnexagen-v1", "gymnexagen-v2", "gymnexagen-v3", "gymnexagen-v4"].map(
+        (key) => caches.delete(key),
       ),
     ),
   );
