@@ -116,10 +116,55 @@ function api(req, res, b) {
     return {};
   }
 
-  if (["register", "login", "scan", "join"].includes(action)) {
+  if (
+    ["register", "login", "scan", "join", "ownerCode", "useOwnerCode"].includes(
+      action,
+    )
+  ) {
     const key = req.socket.remoteAddress + ":" + Math.floor(Date.now() / 60000);
     attempts.set(key, (attempts.get(key) || 0) + 1);
     check(attempts.get(key) <= 40, "Please try again in a minute");
+  }
+  if (action === "useOwnerCode") {
+    const invalid =
+      "Invalid or expired code. Ask your gym owner for a new one.";
+    const account = get(
+      "SELECT * FROM users WHERE email=?",
+      field(b.email, 180).toLowerCase(),
+    );
+    const code = field(b.code, 40).replace(/[ -]/g, "").toLowerCase();
+    check(
+      account && account.gym !== "DEMO" && /^[a-f0-9]{20}$/.test(code),
+      invalid,
+    );
+    const gym = JSON.parse(
+      get("SELECT data FROM gyms WHERE id=?", account.gym).data,
+    );
+    const profile = gym.people.find((x) => x.id === account.id);
+    const ticket = gym.recovery?.[account.id];
+    check(
+      profile?.role === "Member" &&
+        canSignIn(profile) &&
+        !profile.blocked &&
+        ticket &&
+        ticket.expires > Date.now() &&
+        ticket.version === account.hash.split(":")[0] &&
+        password(code, ticket.hash.split(":")[0]) === ticket.hash,
+      invalid,
+    );
+    check(
+      b.password === b.confirm && b.password !== b.code && b.password !== code,
+      "Choose a new password and confirm it.",
+    );
+    run(
+      "UPDATE users SET hash=? WHERE email=?",
+      password(b.password),
+      profile.email,
+    );
+    run("DELETE FROM sessions WHERE email=?", profile.email);
+    delete gym.recovery[profile.id];
+    save(gym);
+    return { reset: true };
   }
   if (action === "join") {
     const code = field(b.code, 16).toUpperCase();
@@ -196,6 +241,25 @@ function api(req, res, b) {
     trainer = me.role === "Trainer";
   const m = g.people.find((x) => x.id === b.member && x.role === "Member");
   const permit = (ok) => check(ok, "Access denied");
+  if (action === "ownerCode") {
+    permit(owner && m && canSignIn(m) && !m.blocked);
+    check(
+      password(b.old, user.hash.split(":")[0]) === user.hash,
+      "Incorrect owner password",
+    );
+    const account = get("SELECT * FROM users WHERE email=?", m.email);
+    const code = uid().slice(0, 12) + uid().slice(0, 8);
+    const expires = Date.now() + 10 * 60 * 1000;
+    // Never include the private recovery map in a dashboard response.
+    g.recovery ||= {};
+    g.recovery[m.id] = {
+      hash: password(code),
+      expires,
+      version: account.hash.split(":")[0],
+    };
+    save(g);
+    return { code: code.toUpperCase().match(/.{4}/g).join("-"), expires };
+  }
   if (action === "addMobile") {
     check(
       !me.mobile && password(b.old, user.hash.split(":")[0]) === user.hash,
@@ -227,6 +291,7 @@ function api(req, res, b) {
     check(b.confirm === m.id, "Confirm the selected member first");
     run("DELETE FROM sessions WHERE email=?", m.email);
     run("DELETE FROM users WHERE gym=? AND id=?", g.code, m.id);
+    if (g.recovery) delete g.recovery[m.id];
     g.people = g.people.filter((x) => x.id !== m.id);
     // Keep historical totals, without retaining the member profile.
     for (const entry of [...g.payments, ...g.visits]) {
@@ -256,6 +321,7 @@ function api(req, res, b) {
   if (action === "blockMember") {
     permit(owner && m && m.ownerApproved);
     run("DELETE FROM sessions WHERE email=?", m.email);
+    if (g.recovery) delete g.recovery[m.id];
     m.blocked = true;
     m.ownerApproved = false;
     save(g);

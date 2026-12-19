@@ -119,7 +119,75 @@ const identity = (
     />
   </>
 );
+function OwnerCode({ member, close }) {
+  const [ticket, setTicket] = state(null),
+    [error, warn] = state(""),
+    [busy, lock] = state(false);
+  effect(() => {
+    if (!ticket) return;
+    const timer = setTimeout(
+      () => {
+        setTicket(null);
+        warn("Code expired. Generate a new one if needed.");
+      },
+      Math.max(0, ticket.expires - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [ticket]);
+  async function generate(e) {
+    e.preventDefault();
+    if (busy) return;
+    const old = new FormData(e.currentTarget).get("old");
+    e.currentTarget.reset();
+    lock(true);
+    warn("");
+    try {
+      setTicket(await api("ownerCode", { member: member.id, old }));
+    } catch (err) {
+      warn(err.message);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <>
+      <h2>{member.name}</h2>
+      <p>{member.email}</p>
+      {ticket ? (
+        <div className="approval-box">
+          <p>One-time reset code · Valid for 10 minutes</p>
+          <strong className="recovery-code">{ticket.code}</strong>
+          <p>
+            Share privately with this member. They can use Forgot password? →
+            Use owner code. Closing this window hides the code.
+          </p>
+          <button className="primary" onClick={close}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <form className="approval-box" onSubmit={generate}>
+          <p>
+            Verify the member’s identity first. A new code replaces their
+            previous code. Their password changes only when they redeem it.
+          </p>
+          <Field
+            name="old"
+            label="Your owner password"
+            type="password"
+            autoComplete="current-password"
+          />
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy} className="primary">
+            Generate reset code
+          </button>
+        </form>
+      )}
+    </>
+  );
+}
 function Recovery({ set }) {
+  const [ownerMode, switchMethod] = state(true);
   const [target, save] = state(null),
     [message, report] = state(""),
     [busy, lock] = state(false),
@@ -146,11 +214,14 @@ function Recovery({ set }) {
     report("");
     try {
       const data = Object.fromEntries(new FormData(e.target));
-      if (!target) await send(data);
+      if (!target && !ownerMode) await send(data);
       else {
         if (data.password !== data.confirm)
           throw Error("Passwords do not match.");
-        await api("resetPassword", { ...target, ...data });
+        await api(ownerMode ? "useOwnerCode" : "resetPassword", {
+          ...target,
+          ...data,
+        });
         complete(true);
         save(null);
       }
@@ -161,7 +232,10 @@ function Recovery({ set }) {
     }
   }
   return (
-    <form key={done ? "done" : target ? "otp" : "start"} onSubmit={submit}>
+    <form
+      key={done ? "done" : ownerMode ? "owner" : target ? "otp" : "start"}
+      onSubmit={submit}
+    >
       <h2>
         {done
           ? "Password updated"
@@ -176,15 +250,50 @@ function Recovery({ set }) {
         </p>
       ) : (
         <>
-          {target ? (
+          {!target && (
+            <div className="recovery-tabs">
+              {[true, false].map((method) => (
+                <button
+                  key={String(method)}
+                  type="button"
+                  aria-pressed={ownerMode === method}
+                  disabled={busy}
+                  onClick={() => {
+                    switchMethod(method);
+                    report("");
+                  }}
+                >
+                  {method ? "Use owner code" : "Use SMS"}
+                </button>
+              ))}
+            </div>
+          )}
+          {target || ownerMode ? (
             <>
-              <Field
-                name="otp"
-                label="SMS verification code"
-                pattern="[0-9]{4,10}"
-                autoComplete="one-time-code"
-                inputMode="numeric"
-              />
+              {ownerMode ? (
+                <>
+                  <p>
+                    Ask your gym owner for a one-time reset code. Enter it here
+                    with your registered email.
+                  </p>
+                  <Field name="email" label="Email address" type="email" />
+                  <Field
+                    name="code"
+                    label="Owner reset code"
+                    autoComplete="one-time-code"
+                    maxLength={40}
+                    placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
+                  />
+                </>
+              ) : (
+                <Field
+                  name="otp"
+                  label="SMS verification code"
+                  pattern="[0-9]{4,10}"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                />
+              )}
               <Field
                 name="password"
                 label="New password"
@@ -211,7 +320,11 @@ function Recovery({ set }) {
           )}
           {message && <p role="status">{message}</p>}
           <button className="primary" disabled={busy}>
-            {busy ? "Please wait…" : target ? "Reset password" : "Send OTP"}
+            {busy
+              ? "Please wait…"
+              : target || ownerMode
+                ? "Reset password"
+                : "Send OTP"}
           </button>
           {target && (
             <button
@@ -1407,13 +1520,50 @@ function App() {
                 </div>
               </>
             )}
+            {modal === "Reset member password" &&
+              owner &&
+              m &&
+              m.ownerApproved && (
+                <OwnerCode key={m.id} member={m} close={back} />
+              )}
             {modal === "Member details" && m && (
               <>
                 <h2>{m.name}</h2>
                 <p>{m.email}</p>
                 {owner && m.mobile && <p>Mobile • {m.mobile}</p>}
                 {idLabel(m)}
-                <p>Expiry • {date(m.expiry)}</p>
+                <dl className="member-facts">
+                  <div>
+                    <dt>Joined</dt>
+                    <dd>{date(m.joined)}</dd>
+                  </div>
+                  <div>
+                    <dt>Valid through</dt>
+                    <dd>{m.expiry ? date(m.expiry) : "No plan"}</dd>
+                  </div>
+                  <div>
+                    <dt>Last visit</dt>
+                    <dd>{last(m) ? date(last(m)) : "No visits"}</dd>
+                  </div>
+                  <div>
+                    <dt>Login access</dt>
+                    <dd>
+                      {m.blocked
+                        ? "Blocked"
+                        : m.ownerApproved
+                          ? "Approved"
+                          : "Pending"}
+                    </dd>
+                  </div>
+                </dl>
+                {owner && m.ownerApproved && (
+                  <button
+                    className="primary"
+                    onClick={() => show("Reset member password", m.id)}
+                  >
+                    Reset password
+                  </button>
+                )}
                 {owner && m.ownerApproved && (
                   <div className="approval-box">
                     <p>

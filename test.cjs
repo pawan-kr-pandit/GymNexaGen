@@ -98,11 +98,39 @@ server.stdout.once("data", async () => {
     assert.ok(staff.people.every((x) => x.id === staff.me.id || !x.mobile));
     await desk("reviewRequest", review, true);
     await desk("blockMember", { member }, true);
+    const issue = { member, old: "test-password" };
+    for (const other of [b, c, desk, t]) await other("ownerCode", issue, true);
+    await a("ownerCode", { ...issue, old: "wrong-pass" }, true);
+    const firstCode = await a("ownerCode", issue);
+    const reset = {
+      email: info("member").email,
+      code: firstCode.code,
+      password: "fresh-pass-01",
+      confirm: "fresh-pass-01",
+    };
+    assert.ok(!JSON.stringify(await a("load")).includes(reset.code));
+    const newer = await a("ownerCode", issue);
+    await c("useOwnerCode", reset, true);
     await a("blockMember", { member });
+    await a("ownerCode", issue, true);
+    await c("useOwnerCode", { ...reset, code: newer.code }, true);
     assert.deepEqual(await c("load"), {});
     await c("login", { ...info("member"), password: "another-password" }, true);
     await a("approveMember", { member });
     await c("login", { ...info("member"), password: "another-password" });
+    await c("useOwnerCode", { ...reset, code: newer.code }, true);
+    const code = (await a("ownerCode", issue)).code;
+    await c(
+      "useOwnerCode",
+      { ...reset, code, email: info("coach").email },
+      true,
+    );
+    await c("useOwnerCode", { ...reset, code, confirm: "not-the-same" }, true);
+    await client()("useOwnerCode", { ...reset, code });
+    assert.deepEqual(await c("load"), {});
+    await c("useOwnerCode", { ...reset, code }, true);
+    await c("login", { ...info("member"), password: "another-password" }, true);
+    await c("login", { email: reset.email, password: reset.password });
     await desk("add", { ...info("outsider"), role: "Member" }, true);
     for (const other of [b, t, c, desk])
       await other("approveMember", { member }, true);

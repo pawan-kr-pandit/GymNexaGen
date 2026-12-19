@@ -114,6 +114,12 @@ Open an issue describing the workflow and expected result. For changes, rebuild 
 
 Copyright © 2026 Pawan Kumar Pandit. Distributed under the [MIT License](LICENSE). Bundled dependencies retain their [third-party notices](ThirdParty.txt).
 
+## Owner-assisted member recovery
+
+1. Verify the member in person. In **Members**, open their profile and check the member ID and registered contact details.
+2. Select **Reset password**, enter your own owner password, and generate a code. Share it privately with the member. The latest code works once for 10 minutes. Blocking the member invalidates it.
+3. The member chooses **Forgot password? → Use owner code**, enters their email and code, then sets a new password. Existing sessions are signed out. The owner cannot view the old or new password.
+
 ## Mobile password recovery
 
 Registration requires a 10-digit Indian mobile number. Existing users can sign in and select **Add mobile number** with their current password. The registration form records the number without verifying it by SMS. Double-check it before saving.
