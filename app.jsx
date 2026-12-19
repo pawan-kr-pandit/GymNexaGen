@@ -135,13 +135,14 @@ function Auth({ act, busy, mode, set }) {
             {
               login: "Welcome back",
               register: "Create your gym",
-              join: "Join a gym",
             }[mode]
           }
         </h2>
         {mode === "register" && <Field name="gym" label="Gym name" />}
-        {mode === "join" && (
-          <Field name="code" label="Gym code from reception" />
+        {mode === "login" && (
+          <p>
+            Members and staff sign in with the account their gym owner provides.
+          </p>
         )}
         {mode === "login" ? (
           <>
@@ -156,7 +157,7 @@ function Auth({ act, busy, mode, set }) {
           <ArrowUpRight />
         </button>
         <div className="row">
-          {["login", "register", "join"]
+          {["login", "register"]
             .filter((x) => x !== mode)
             .map((x) => (
               <button
@@ -168,8 +169,7 @@ function Auth({ act, busy, mode, set }) {
                 {
                   {
                     login: "Sign in",
-                    join: "Join a gym",
-                    register: "Create a gym",
+                    register: "New gym owner? Create a gym",
                   }[x]
                 }
               </button>
@@ -351,9 +351,11 @@ function App() {
       if (modal && action !== "load") back();
       if (!["login", "logout", "load"].includes(action))
         note(
-          action === "scan" || action === "visit"
-            ? "Checked in successfully"
-            : "Saved successfully",
+          action === "approveMember"
+            ? "Member login approved"
+            : action === "scan" || action === "visit"
+              ? "Checked in successfully"
+              : "Saved successfully",
         );
     } catch (e) {
       note(e.message);
@@ -419,6 +421,14 @@ function App() {
     receipt = payments.find((x) => x.id === selected);
   const offset = (n) =>
     new Date(Date.parse(today) + 86400000 * n).toISOString().slice(0, 10);
+  const expired = (x) => Boolean(x.expiry && x.expiry < today);
+  const memberId = (x) => "GF-" + x.id.slice(0, 8).toUpperCase();
+  const idLabel = (x) => (
+    <p className={expired(x) ? "member-id expired-id" : "member-id"}>
+      {memberId(x)}
+      {expired(x) && " · Expired"}
+    </p>
+  );
   const active = (x) => x.expiry >= today,
     due = members
       .filter((x) => !x.expiry || x.expiry <= offset(7))
@@ -489,6 +499,10 @@ function App() {
             {avatar(x)}
             <div className="grow">
               <strong>{x.name}</strong>
+              {x.role === "Member" && idLabel(x)}
+              {owner && x.role === "Member" && !x.ownerApproved && (
+                <p className="approval">Login approval needed</p>
+              )}
               <p>
                 {mode === "renew"
                   ? date(x.expiry)
@@ -502,7 +516,12 @@ function App() {
             ) : (
               <>
                 {mode !== "renew" && (
-                  <span className={"pill " + (!active(x) ? "warn" : "")}>
+                  <span
+                    className={
+                      "pill " +
+                      (expired(x) ? "expired-pill" : !active(x) ? "warn" : "")
+                    }
+                  >
                     {active(x) ? "Active" : x.expiry ? "Expired" : "Pending"}
                   </span>
                 )}
@@ -612,7 +631,7 @@ function App() {
                 : d.name}
         </p>
       </div>
-      {desk && ["Members", "Overview", "Team"].includes(tab) && (
+      {owner && ["Members", "Overview", "Team"].includes(tab) && (
         <button
           className="primary"
           onClick={() => show(tab === "Team" ? "Add staff" : "Add member")}
@@ -737,14 +756,21 @@ function App() {
     </div>
   );
   const card = (
-    <article className="pass">
+    <article
+      className={
+        "pass" +
+        (expired(me) ? " expired-pass" : !active(me) ? " pending-pass" : "")
+      }
+    >
       <small>{d.name} / MEMBER ID</small>
       <h2>{me.name}</h2>
-      <b>GF-{me.id.slice(0, 8).toUpperCase()}</b>
+      <b>{memberId(me)}</b>
       <p>
         {active(me)
           ? "Valid through " + date(me.expiry)
-          : "Membership inactive"}
+          : expired(me)
+            ? "Expired on " + date(me.expiry)
+            : "Membership pending"}
       </p>
     </article>
   );
@@ -779,7 +805,7 @@ function App() {
           <Building2 />
           <div>
             <strong>{d.name}</strong>
-            <p>{d.code ? "Join code • " + d.code : me.role}</p>
+            <p>{me.role}</p>
           </div>
         </div>
         <small>WORKSPACE</small>
@@ -1012,7 +1038,8 @@ function App() {
                   />
                 </>,
               )}
-            {modal === "Add member" &&
+            {owner &&
+              modal === "Add member" &&
               form(
                 "add",
                 <>
@@ -1020,7 +1047,8 @@ function App() {
                   <input type="hidden" name="role" value="Member" />
                 </>,
               )}
-            {modal === "Add staff" &&
+            {owner &&
+              modal === "Add staff" &&
               form(
                 "add",
                 <>
@@ -1104,7 +1132,22 @@ function App() {
               <>
                 <h2>{m.name}</h2>
                 <p>{m.email}</p>
+                {idLabel(m)}
                 <p>Expiry • {date(m.expiry)}</p>
+                {owner && !m.ownerApproved && (
+                  <div className="approval-box">
+                    <p>
+                      Check the member’s name and email before granting access.
+                    </p>
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => act("approveMember", { member: m.id })}
+                    >
+                      Approve login
+                    </button>
+                  </div>
+                )}
                 <p>Trainer • {person(m.trainer)?.name || "Unassigned"}</p>
                 <div className="flex flex-wrap gap-2 my-4">
                   {deleteButton(m)}

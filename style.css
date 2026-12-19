@@ -697,3 +697,43 @@ button.danger:hover {
     margin-left: 0;
   }
 }
+
+.pass.expired-pass {
+  background:
+    repeating-linear-gradient(115deg, transparent 0 24px, #0001 24px 40px),
+    #bd202d;
+  color: white;
+}
+.expired-pass p,
+.expired-pass small {
+  color: white;
+}
+.pass.pending-pass {
+  background: #e5e7eb;
+}
+.member-id {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.expired-id {
+  color: #ff858d;
+}
+.light .expired-id {
+  color: #bd1526;
+}
+.pill.expired-pill {
+  background: #ad1729;
+  color: white;
+}
+.approval {
+  color: var(--green);
+  font-weight: 700;
+}
+.approval-box {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}

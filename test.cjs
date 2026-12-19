@@ -34,7 +34,10 @@ server.stdout.once("data", async () => {
     await a("join", { ...info("new"), code: "DEMO" }, true);
     const g = await a("register", info("first"));
     await b("register", info("second"));
-    const m = await c("join", { ...info("member"), code: g.code });
+    await c("join", { ...info("member"), code: "ANYCODE" }, true);
+    await a("add", { ...info("member"), role: "Member" });
+    const m = await c("login", info("member"));
+    assert.equal(m.me.ownerApproved, true);
     const member = m.me.id;
     const fee = { member, days: 30, method: "UPI", amount: 800 };
     await b("pay", fee, true);
@@ -62,6 +65,9 @@ server.stdout.once("data", async () => {
     const desk = client();
     await a("add", { ...info("desk"), role: "Reception" });
     await desk("login", info("desk"));
+    await desk("add", { ...info("outsider"), role: "Member" }, true);
+    for (const other of [b, t, c, desk])
+      await other("approveMember", { member }, true);
     for (const other of [b, t, c, desk])
       await other("deleteMember", remove, true);
     await a("deleteMember", { member }, true);
@@ -76,7 +82,8 @@ server.stdout.once("data", async () => {
     assert.equal((await c("load")).me, undefined);
     await c("login", { ...info("member"), password: "another-password" }, true);
     await a("deleteMember", remove, true);
-    const rejoined = await c("join", { ...info("member"), code: g.code });
+    await a("add", { ...info("member"), role: "Member" });
+    const rejoined = await c("login", info("member"));
     assert.notEqual(rejoined.me.id, member);
     assert.equal(rejoined.payments.length, 0);
     console.log("GymNexaGen API tests passed");

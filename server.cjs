@@ -84,6 +84,8 @@ function pay(g, m, amount, days, method, date = day()) {
 const attempts = new Map(),
   qr = new Map();
 function api(req, res, b) {
+  // Older profiles do not record whether the owner added them.
+  const canSignIn = (x) => x.role !== "Member" || x.ownerApproved === true;
   const token = req.headers.cookie?.match(/(?:^|; )gf=([a-f0-9]+)/)?.[1] || "";
   const cookie = (t) =>
     res.setHeader(
@@ -105,35 +107,39 @@ function api(req, res, b) {
     cookie("");
     return {};
   }
-  if (["register", "join", "login", "scan"].includes(action)) {
+  check(action !== "join", "Ask the gym owner to create your account.");
+  if (["register", "login", "scan"].includes(action)) {
     const key = req.socket.remoteAddress + ":" + Math.floor(Date.now() / 60000);
     attempts.set(key, (attempts.get(key) || 0) + 1);
     check(attempts.get(key) <= 40, "Please try again in a minute");
   }
-  if (["register", "join", "login"].includes(action)) {
+  if (["register", "login"].includes(action)) {
     if (action === "login") {
       user = get(
         "SELECT * FROM users WHERE email=?",
         field(b.email, 180).toLowerCase(),
       );
       check(
-        user && user.gym !== "DEMO" && password(b.password, user.hash.split(":")[0]) === user.hash,
+        user &&
+          user.gym !== "DEMO" &&
+          password(b.password, user.hash.split(":")[0]) === user.hash,
         "Incorrect email or password",
       );
     } else {
-      const g =
-        action === "register"
-          ? create(b.gym)
-          : JSON.parse(
-              get(
-                "SELECT data FROM gyms WHERE id=?",
-                field(b.code).toUpperCase(),
-              )?.data || "null",
-            );
-      check(g && g.code !== "DEMO", "Gym code not found");
-      const u = person(g, b, action === "register" ? "Owner" : "Member");
+      const g = create(b.gym);
+      const u = person(g, b, "Owner");
       save(g);
       user = { gym: g.code, id: u.id, email: u.email };
+    }
+    if (action === "login") {
+      const gym = JSON.parse(
+        get("SELECT data FROM gyms WHERE id=?", user.gym).data,
+      );
+      const profile = gym.people.find((x) => x.id === user.id);
+      check(
+        profile && canSignIn(profile),
+        "Ask the gym owner to approve your login.",
+      );
     }
     const t = uid();
     run("DELETE FROM sessions WHERE token=? OR until<=?", token, Date.now());
@@ -150,6 +156,11 @@ function api(req, res, b) {
   if (!user) return {};
   const g = JSON.parse(get("SELECT data FROM gyms WHERE id=?", user.gym).data),
     me = g.people.find((x) => x.id === user.id);
+  if (!me || !canSignIn(me)) {
+    run("DELETE FROM sessions WHERE token=?", token);
+    cookie("");
+    return {};
+  }
   const owner = me.role === "Owner",
     desk = owner || me.role === "Reception",
     trainer = me.role === "Trainer";
@@ -186,12 +197,15 @@ function api(req, res, b) {
     save(g);
   }
   if (action === "add") {
-    permit(
-      desk &&
-        (b.role === "Member" ||
-          (owner && ["Trainer", "Reception"].includes(b.role))),
-    );
-    person(g, b, b.role);
+    permit(owner && ["Member", "Trainer", "Reception"].includes(b.role));
+    const added = person(g, b, b.role);
+    if (added.role === "Member") added.ownerApproved = true;
+  }
+  if (action === "approveMember") {
+    permit(owner && m);
+    run("DELETE FROM sessions WHERE email=?", m.email);
+    m.ownerApproved = true;
+    save(g);
   }
   if (action === "pay") {
     permit(desk && m);
@@ -266,7 +280,6 @@ function api(req, res, b) {
     });
   return {
     name: g.name,
-    code: desk ? g.code : null,
     today: day(),
     me,
     people,

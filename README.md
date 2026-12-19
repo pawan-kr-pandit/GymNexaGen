@@ -17,11 +17,11 @@
 
 ![Owner dashboard showing daily attendance, payments and upcoming renewals with sample data](docs/overview.png)
 
-GymNexaGen replaces a paper fee register with a shared record of who joined, who paid and who checked in. Each gym has a separate join code. One sign-in screen routes users to the tools available for their role.
+GymNexaGen replaces a paper fee register with a shared record of who joined, who paid and who checked in. Each gym has its own account list. One sign-in screen routes users to the tools available for their role.
 
 ## Roles
 
-Sign in with your own account. Owners create a gym and add staff. Members join using the gym code.
+Sign in with your own account. Owners create a gym and add staff. Only the gym owner can create member logins.
 
 | Role | Try this first |
 | --- | --- |
@@ -55,13 +55,14 @@ Open [the local dashboard](http://127.0.0.1:3000).
 1. Extract the ZIP to a writable folder. Keep all files together.
 2. Install Node.js 24 LTS from https://nodejs.org if needed.
 3. Double-click Start-GymNexaGen.bat. Leave the terminal open. If the browser does not launch, visit http://127.0.0.1:3000 after the ready message.
-4. Sign in or choose Create a gym or Join a gym. Use the sign-out icon beside your name to switch roles. On mobile, open the menu first.
+4. Sign in with the account provided by your gym owner. New gym owners can register a separate gym. Use the sign-out icon beside your name to switch roles. On mobile, open the menu first.
 5. Press Ctrl+C to stop. Use the same launcher next time. Alternatively open a terminal in the folder containing server.cjs and run `node server.cjs`.
 
 ## First real gym
 
-- Choose Create a gym. Use a unique email. The sidebar shows a join code. Share it only with intended members. Each email can have one role in one gym on this server.
-- Members can use Join a gym. They start with no active plan. Reception or the owner can also create members. Under Team the owner can create trainers and receptionists. Share initial passwords privately and have users change them in the sidebar.
+- Choose Create a gym. Use a unique email. Each email can have one role in one gym on this server.
+- Only owners can use Members → Add member. Older member accounts need one-time approval under Members → View → Approve login. Under Team the owner can create trainers and receptionists. Share initial passwords privately and have users change them in the sidebar.
+- IDs turn red the day after expiry (India time). Expired members can sign in but cannot check in until renewal.
 - Open Members and select a member to record fees and assign a trainer. Record only money already received. The app does not charge cards or verify UPI. A new plan starts today and counts today as day one. Renewals extend the paid period. Receipts use the browser print dialog. Choose Save as PDF.
 - The trainer can edit both plans for assigned members. Members can view their plans and ID, calculate BMI and record one weight per day. Assigned trainers see recent weights.
 - Show Attendance QR on the reception screen. Sign in as an active member in a different browser profile or private window. Choose Scan to check in. Scan or enter the six digits before they rotate. A short-lived code can be shared, so use desk supervision. Manual check-in is also available.
