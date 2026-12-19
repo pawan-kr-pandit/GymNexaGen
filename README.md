@@ -11,7 +11,7 @@
 ![SQLite](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite)
 [![License](https://img.shields.io/badge/License-MIT-bcfc55)](LICENSE)
 
-[Get started](#windows-11-quick-start) · [Try the demo](#try-the-demo) · [Deployment](#development-and-hosting) · [Author](#author)
+[Get started](#windows-11-quick-start) · [Roles](#roles) · [Deployment](#development-and-hosting) · [Author](#author)
 
 </div>
 
@@ -19,9 +19,9 @@
 
 GymNexaGen replaces a paper fee register with a shared record of who joined, who paid and who checked in. Each gym has a separate join code. One sign-in screen routes users to the tools available for their role.
 
-## Try the demo
+## Roles
 
-Start the app and choose a role on the welcome screen. Demo accounts use fictional records and share changes within the same installation.
+Sign in with your own account. Owners create a gym and add staff. Members join using the gym code.
 
 | Role | Try this first |
 | --- | --- |
@@ -30,13 +30,13 @@ Start the app and choose a role on the welcome screen. Demo accounts use fiction
 | Trainer | Open an assigned member and edit the workout and meal plans. |
 | Member | Check in, view the digital membership card and log today's weight. |
 
-For a two-screen demo, open Reception in one browser and Member in a private window. Enter the six-digit code from the reception screen. A second check-in on the same day is rejected.
+To check attendance, open Reception in one browser and Member in a private window. Enter the six-digit code from the reception screen. A second check-in on the same day is rejected.
 
 ## Navigation and member removal
 
 Use the phone or browser Back button to close a dialog or return to the previous workspace. The in-app Back button also moves one screen at a time.
 
-Owners can select **Delete** next to **Renew** or open a member in **Members**. Check the name and email before selecting **Delete permanently**. This revokes access and removes the profile, training plans and weight history. Payment and attendance records remain under **Deleted member** so totals stay accurate. Rejoining creates a new profile. The shared demo member login is reserved.
+Owners can select **Delete** next to **Renew** or open a member in **Members**. Check the name and email before selecting **Delete permanently**. This revokes access and removes the profile, training plans and weight history. Payment and attendance records remain under **Deleted member** so totals stay accurate. Rejoining creates a new profile.
 
 ## Run from source
 
@@ -55,7 +55,7 @@ Open [the local dashboard](http://127.0.0.1:3000).
 1. Extract the ZIP to a writable folder. Keep all files together.
 2. Install Node.js 24 LTS from https://nodejs.org if needed.
 3. Double-click Start-GymNexaGen.bat. Leave the terminal open. If the browser does not launch, visit http://127.0.0.1:3000 after the ready message.
-4. Pick Owner under Explore the demo. Use the sign-out icon beside your name to switch roles. On mobile, open the menu first.
+4. Sign in or choose Create a gym or Join a gym. Use the sign-out icon beside your name to switch roles. On mobile, open the menu first.
 5. Press Ctrl+C to stop. Use the same launcher next time. Alternatively open a terminal in the folder containing server.cjs and run `node server.cjs`.
 
 ## First real gym
@@ -66,13 +66,13 @@ Open [the local dashboard](http://127.0.0.1:3000).
 - The trainer can edit both plans for assigned members. Members can view their plans and ID, calculate BMI and record one weight per day. Assigned trainers see recent weights.
 - Show Attendance QR on the reception screen. Sign in as an active member in a different browser profile or private window. Choose Scan to check in. Scan or enter the six digits before they rotate. A short-lived code can be shared, so use desk supervision. Manual check-in is also available.
 - Reports exports the selected daily range and all member, attendance and payment records to Excel. Dates use India time. Renewal prompts appear inside the app. There is no SMS, WhatsApp or email delivery.
-- Demo accounts share sample data and fixed passwords. Never add personal information to the demo. For a private local database without demos run `$env:NO_DEMO='1'; node server.cjs` in PowerShell. Changes persist in gymnexagen.sqlite. Stop the server before backing up that file. Keep backups and exported reports private.
+- Changes persist in gymnexagen.sqlite. Stop the server before backing up that file. Keep backups and exported reports private.
 
 ## Development and hosting
 
 Run `node test.cjs` for isolated API tests. To modify the frontend run `npm ci`, edit app.jsx and style.css, and run `npm run build`. Restart the server after backend edits. For testing an updated offline shell clear site data if needed.
 
-The launcher binds only to this PC. For phone access use a Node host with persistent writable storage, one running server process and HTTPS. Set HOST, PORT, DB (persistent file path), NO_DEMO=1 and SECURE=1. Preserve the original Host header at the reverse proxy. Static hosting alone cannot run the API. Install from the browser menu where supported. The service worker caches static files only. Sign-in and all data access require a running server. QR camera access requires localhost or HTTPS.
+The launcher binds only to this PC. For phone access use a Node host with persistent writable storage, one running server process and HTTPS. Set HOST, PORT, DB (persistent file path), and SECURE=1. Preserve the original Host header at the reverse proxy. Static hosting alone cannot run the API. Install from the browser menu where supported. The service worker caches static files only. Sign-in and all data access require a running server. QR camera access requires localhost or HTTPS.
 
 This is a local MVP. Before handling real customer data online add account recovery and staff removal, audit logs and correction workflows, production rate limits and backups, and review access controls and privacy. No subscription billing, external notifications or online payment processing is included.
 
@@ -83,7 +83,7 @@ docker build -t gymnexagen .
 docker run --rm -p 127.0.0.1:3000:3000 -v gymnexagen-data:/data gymnexagen
 ```
 
-The container starts without shared demo accounts. Create your gym on first use. The named volume keeps records across restarts.
+Create your gym on first use. The named volume keeps records across restarts.
 
 ## Project map
 

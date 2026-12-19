@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict"),
   { spawn } = require("node:child_process");
 const server = spawn(process.execPath, ["server.cjs"], {
-  env: { ...process.env, PORT: "39477", NO_DEMO: "1", DB: ":memory:" },
+  env: { ...process.env, PORT: "39477", DB: ":memory:" },
 });
 function client() {
   let cookie = "";
@@ -30,6 +30,8 @@ server.stdout.once("data", async () => {
       password: "test-password",
       gym: name,
     });
+    assert.deepEqual(await a("load"), {});
+    await a("join", { ...info("new"), code: "DEMO" }, true);
     const g = await a("register", info("first"));
     await b("register", info("second"));
     const m = await c("join", { ...info("member"), code: g.code });

@@ -106,7 +106,7 @@ const identity = (
     />
   </>
 );
-function Auth({ act, demo, busy, mode, set }) {
+function Auth({ act, busy, mode, set }) {
   return (
     <div className="auth">
       <section>
@@ -175,33 +175,6 @@ function Auth({ act, demo, busy, mode, set }) {
               </button>
             ))}
         </div>
-        {demo && (
-          <div className="demo">
-            <small>EXPLORE THE DEMO</small>
-            <div className="grid grid-cols-2 gap-2">
-              {Object.entries({
-                Owner: "owner",
-                Reception: "desk",
-                Trainer: "trainer",
-                Member: "member",
-              }).map(([role, id]) => (
-                <button
-                  key={id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    act("login", {
-                      email: id + "@demo.test",
-                      password: "GymNexaGen123",
-                    })
-                  }
-                >
-                  {role}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </form>
     </div>
   );
@@ -429,7 +402,6 @@ function App() {
             x === "login" ? back() : navigate({ mode: x }, mode !== "login")
           }
           act={act}
-          demo={d.demo}
           busy={busy}
         />
       </>
@@ -494,7 +466,7 @@ function App() {
     </span>
   );
   function deleteButton(x) {
-    if (!owner || (d.demo && x.email === "member@demo.test")) return null;
+    if (!owner) return null;
     return (
       <button
         className="danger"
@@ -822,15 +794,7 @@ function App() {
             {name === "Renewals" && due.length > 0 && <b>{due.length}</b>}
           </button>
         ))}
-        {!d.demo && (
-          <button
-            onClick={() => {
-              show("Change password");
-            }}
-          >
-            Change password
-          </button>
-        )}
+        <button onClick={() => show("Change password")}>Change password</button>
         <div className="account">
           {avatar(me)}
           <div>

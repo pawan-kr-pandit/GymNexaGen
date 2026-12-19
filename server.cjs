@@ -81,82 +81,6 @@ function pay(g, m, amount, days, method, date = day()) {
     expiry: m.expiry,
   });
 }
-function demo() {
-  if (get("SELECT id FROM gyms WHERE id=?", "DEMO")) return;
-  const g = create("Iron District", "DEMO");
-  const add = (name, role, email) =>
-    person(
-      g,
-      { name, email: email + "@demo.test", password: "GymNexaGen123" },
-      role,
-    );
-  add("Pawan Pandit", "Owner", "owner");
-  add("Anjali Roy", "Reception", "desk");
-  const trainer = add("Arjun Singh", "Trainer", "trainer");
-  const names = [
-    "Aarav Sharma",
-    "Priya Verma",
-    "Kabir Mehta",
-    "Riya Gupta",
-    "Dev Patel",
-    "Isha Rao",
-    "Rohan Das",
-    "Sneha Jain",
-    "Aditya Kumar",
-    "Neha Yadav",
-    "Ankit Sen",
-    "Diya Shah",
-    "Karan Soni",
-    "Meera Joshi",
-    "Nikhil Roy",
-    "Tanvi Jain",
-    "Ayush Singh",
-    "Rahul Das",
-    "Vikas Rao",
-    "Sonia Khan",
-    "Vivek Raj",
-    "Kavya Dev",
-    "Aryan Sharma",
-    "Naina Patel",
-  ];
-  names.forEach((n, i) => {
-    const m = add(n, "Member", i ? "m" + i : "member");
-    m.joined = day(-80);
-    m.trainer = trainer.id;
-    m.workout =
-      "Monday • Upper body\nWednesday • Lower body\nFriday • Full body";
-    m.diet = "Breakfast • Oats and fruit\nLunch • Rice, dal and vegetables";
-    pay(g, m, 1500, 30, "Cash", day(-60 + i));
-    pay(
-      g,
-      m,
-      [1500, 1800, 2200][i % 3],
-      30,
-      i % 2 ? "Cash" : "UPI",
-      day(-30 + i),
-    );
-    if (i < 7) pay(g, m, 1800, 30, "UPI", day(-i));
-    for (let j = 0; j < 30; j++)
-      if (
-        (i || j) &&
-        (i * 7 + j * 3) % 23 < [12, 16, 8, 14, 19, 10, 15][j % 7] &&
-        (i < 20 || j > 9)
-      )
-        g.visits.push({
-          member: m.id,
-          date: day(-j),
-          time:
-            7 + (i % 5) + ":" + String((i * 3) % 60).padStart(2, "0") + " am",
-        });
-  });
-  g.payments.sort((a, b) => b.date.localeCompare(a.date));
-  save(g);
-}
-if (process.env.NO_DEMO !== "1") {
-  db.exec("BEGIN");
-  demo();
-  db.exec("COMMIT");
-}
 const attempts = new Map(),
   qr = new Map();
 function api(req, res, b) {
@@ -179,7 +103,7 @@ function api(req, res, b) {
   if (action === "logout") {
     run("DELETE FROM sessions WHERE token=?", token);
     cookie("");
-    return { demo: process.env.NO_DEMO !== "1" };
+    return {};
   }
   if (["register", "join", "login", "scan"].includes(action)) {
     const key = req.socket.remoteAddress + ":" + Math.floor(Date.now() / 60000);
@@ -193,7 +117,7 @@ function api(req, res, b) {
         field(b.email, 180).toLowerCase(),
       );
       check(
-        user && password(b.password, user.hash.split(":")[0]) === user.hash,
+        user && user.gym !== "DEMO" && password(b.password, user.hash.split(":")[0]) === user.hash,
         "Incorrect email or password",
       );
     } else {
@@ -206,7 +130,7 @@ function api(req, res, b) {
                 field(b.code).toUpperCase(),
               )?.data || "null",
             );
-      check(g, "Gym code not found");
+      check(g && g.code !== "DEMO", "Gym code not found");
       const u = person(g, b, action === "register" ? "Owner" : "Member");
       save(g);
       user = { gym: g.code, id: u.id, email: u.email };
@@ -221,8 +145,9 @@ function api(req, res, b) {
     );
     cookie(t);
   }
-  if (process.env.NO_DEMO === "1" && user?.gym === "DEMO") user = null;
-  if (!user) return { demo: process.env.NO_DEMO !== "1" };
+  // Deny sessions issued before the shared demo was retired.
+  if (user?.gym === "DEMO") return {};
+  if (!user) return {};
   const g = JSON.parse(get("SELECT data FROM gyms WHERE id=?", user.gym).data),
     me = g.people.find((x) => x.id === user.id);
   const owner = me.role === "Owner",
@@ -231,7 +156,6 @@ function api(req, res, b) {
   const m = g.people.find((x) => x.id === b.member && x.role === "Member");
   const permit = (ok) => check(ok, "Access denied");
   if (action === "password") {
-    check(g.code !== "DEMO", "Demo passwords are fixed");
     check(
       password(b.old, user.hash.split(":")[0]) === user.hash,
       "Incorrect current password",
@@ -252,10 +176,6 @@ function api(req, res, b) {
   if (action === "deleteMember") {
     permit(owner && m);
     check(b.confirm === m.id, "Confirm the selected member first");
-    check(
-      g.code !== "DEMO" || m.email !== "member@demo.test",
-      "The main demo login is reserved",
-    );
     run("DELETE FROM sessions WHERE email=?", m.email);
     run("DELETE FROM users WHERE gym=? AND id=?", g.code, m.id);
     g.people = g.people.filter((x) => x.id !== m.id);
@@ -345,7 +265,6 @@ function api(req, res, b) {
       return rest;
     });
   return {
-    demo: g.code === "DEMO",
     name: g.name,
     code: desk ? g.code : null,
     today: day(),
