@@ -1,7 +1,7 @@
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
-      .open("gymnexagen-v10")
+      .open("gymnexagen-v11")
       .then((c) =>
         c.addAll([
           "/",
@@ -36,6 +36,7 @@ self.addEventListener("activate", (event) => {
         "gymnexagen-v7",
         "gymnexagen-v8",
         "gymnexagen-v9",
+        "gymnexagen-v10",
       ].map((key) => caches.delete(key)),
     ),
   );

@@ -151,7 +151,21 @@ function pay(g, m, amount, days, method, date = day()) {
 }
 const attempts = new Map(),
   qr = new Map();
+// High-entropy random codes. Only digests live in the private gym record.
+function backupDigest(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+function issueBackups(g, id) {
+  const codes = Array.from({ length: 20 }, () => uid().toUpperCase());
+  g.ownerBackup = {
+    id,
+    generated: new Date().toISOString(),
+    hashes: codes.map(backupDigest),
+  };
+  return codes.map((code) => code.match(/.{4}/g).join("-"));
+}
 function api(req, res, b) {
+  let issued;
   // Older profiles do not record whether the owner added them.
   const canSignIn = (x) => x.role !== "Member" || x.ownerApproved === true;
   const token = req.headers.cookie?.match(/(?:^|; )gf=([a-f0-9]+)/)?.[1] || "";
@@ -177,13 +191,55 @@ function api(req, res, b) {
   }
 
   if (
-    ["register", "login", "scan", "join", "ownerCode", "useOwnerCode"].includes(
-      action,
-    )
+    [
+      "register",
+      "login",
+      "scan",
+      "join",
+      "ownerCode",
+      "useOwnerCode",
+      "recoverOwner",
+      "generateBackups",
+    ].includes(action)
   ) {
     const key = req.socket.remoteAddress + ":" + Math.floor(Date.now() / 60000);
     attempts.set(key, (attempts.get(key) || 0) + 1);
     check(attempts.get(key) <= 40, "Please try again in a minute");
+  }
+  if (action === "recoverOwner") {
+    const invalid = "Check your owner email and use an unused recovery code.";
+    const code = field(b.code, 64).replace(/[ -]/g, "").toUpperCase();
+    const account = get(
+      "SELECT * FROM users WHERE email=?",
+      field(b.email, 180).toLowerCase(),
+    );
+    check(
+      account && account.gym !== "DEMO" && /^[A-F0-9]{32}$/.test(code),
+      invalid,
+    );
+    const gym = JSON.parse(
+      get("SELECT data FROM gyms WHERE id=?", account.gym).data,
+    );
+    const batch = gym.ownerBackup;
+    check(
+      batch?.id === account.id &&
+        gym.people.some((x) => x.id === account.id && x.role === "Owner"),
+      invalid,
+    );
+    const index = batch.hashes.indexOf(backupDigest(code));
+    check(index >= 0, invalid);
+    check(
+      typeof b.password === "string" &&
+        b.password === b.confirm &&
+        b.password.replace(/[ -]/g, "").toUpperCase() !== code,
+      "Choose a new password and confirm it.",
+    );
+    const updated = password(b.password);
+    batch.hashes.splice(index, 1);
+    save(gym);
+    run("UPDATE users SET hash=? WHERE email=?", updated, account.email);
+    run("DELETE FROM sessions WHERE email=?", account.email);
+    return { reset: true };
   }
   if (action === "useOwnerCode") {
     const invalid =
@@ -255,6 +311,7 @@ function api(req, res, b) {
     } else {
       const g = create(b.gym);
       const u = person(g, b, "Owner");
+      issued = issueBackups(g, u.id);
       save(g);
       user = { gym: g.code, id: u.id, email: u.email };
     }
@@ -301,6 +358,15 @@ function api(req, res, b) {
     trainer = me.role === "Trainer";
   const m = g.people.find((x) => x.id === b.member && x.role === "Member");
   const permit = (ok) => check(ok, "Access denied");
+  if (action === "generateBackups") {
+    permit(owner);
+    check(
+      password(b.old, user.hash.split(":")[0]) === user.hash,
+      "Incorrect current password",
+    );
+    issued = issueBackups(g, me.id);
+    save(g);
+  }
   if (action === "memberPhoto") {
     const target = m || g.requests?.find((x) => x.id === b.member);
     permit(target && (owner || target.id === me.id) && target.photoId);
@@ -481,7 +547,17 @@ function api(req, res, b) {
       return rest;
     });
   return {
-    ...(owner ? { code: g.code, requests: g.requests || [] } : {}),
+    ...(owner
+      ? {
+          code: g.code,
+          requests: g.requests || [],
+          backup: {
+            remaining: g.ownerBackup?.hashes.length ?? 0,
+            generated: g.ownerBackup?.generated ?? null,
+          },
+          ...(issued ? { issued } : {}),
+        }
+      : {}),
     name: g.name,
     today: day(),
     me,

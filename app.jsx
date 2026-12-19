@@ -1,6 +1,8 @@
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Settings,
+  ShieldCheck,
   LayoutDashboard,
   Users,
   ScanLine,
@@ -35,6 +37,7 @@ import QR from "qrcode";
 import jsQR from "jsqr";
 import * as XLSX from "xlsx";
 import "./style.css";
+import { downloadCodes } from "./recovery-pdf.js";
 const money = (n) => "₹" + n.toLocaleString("en-IN"),
   date = (s) =>
     s
@@ -337,7 +340,7 @@ function OwnerCode({ member, close }) {
           <strong className="recovery-code">{ticket.code}</strong>
           <p>
             Share privately with this member. They can use Forgot password? →
-            Use owner code. Closing this window hides the code.
+            Member code. Closing this window hides the code.
           </p>
           <button className="primary" onClick={close}>
             Done
@@ -365,7 +368,9 @@ function OwnerCode({ member, close }) {
   );
 }
 function Recovery({ set }) {
-  const [ownerMode, switchMethod] = state(true);
+  const [method, switchMethod] = state("Member code");
+  const useBackup = method === "Owner recovery";
+  const ownerMode = method !== "Use SMS";
   const [target, save] = state(null),
     [message, report] = state(""),
     [busy, lock] = state(false),
@@ -396,10 +401,17 @@ function Recovery({ set }) {
       else {
         if (data.password !== data.confirm)
           throw Error("Passwords do not match.");
-        await api(ownerMode ? "useOwnerCode" : "resetPassword", {
-          ...target,
-          ...data,
-        });
+        await api(
+          useBackup
+            ? "recoverOwner"
+            : ownerMode
+              ? "useOwnerCode"
+              : "resetPassword",
+          {
+            ...target,
+            ...data,
+          },
+        );
         complete(true);
         save(null);
       }
@@ -411,7 +423,7 @@ function Recovery({ set }) {
   }
   return (
     <form
-      key={done ? "done" : ownerMode ? "owner" : target ? "otp" : "start"}
+      key={done ? "done" : ownerMode ? method : target ? "otp" : "start"}
       onSubmit={submit}
     >
       <h2>
@@ -430,18 +442,18 @@ function Recovery({ set }) {
         <>
           {!target && (
             <div className="recovery-tabs">
-              {[true, false].map((method) => (
+              {["Member code", "Use SMS", "Owner recovery"].map((option) => (
                 <button
-                  key={String(method)}
+                  key={option}
                   type="button"
-                  aria-pressed={ownerMode === method}
+                  aria-pressed={method === option}
                   disabled={busy}
                   onClick={() => {
-                    switchMethod(method);
+                    switchMethod(option);
                     report("");
                   }}
                 >
-                  {method ? "Use owner code" : "Use SMS"}
+                  {option}
                 </button>
               ))}
             </div>
@@ -451,16 +463,21 @@ function Recovery({ set }) {
               {ownerMode ? (
                 <>
                   <p>
-                    Ask your gym owner for a one-time reset code. Enter it here
-                    with your registered email.
+                    {useBackup
+                      ? "Gym owners only. Enter an unused code from your recovery PDF and your registered email."
+                      : "Ask your gym owner for a one-time reset code. Enter it here with your registered email."}
                   </p>
                   <Field name="email" label="Email address" type="email" />
                   <Field
                     name="code"
-                    label="Owner reset code"
+                    label={useBackup ? "Recovery code" : "Owner reset code"}
                     autoComplete="one-time-code"
                     maxLength={40}
-                    placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
+                    placeholder={
+                      useBackup
+                        ? "Enter one code from your PDF"
+                        : "XXXX-XXXX-XXXX-XXXX-XXXX"
+                    }
                   />
                 </>
               ) : (
@@ -712,7 +729,66 @@ function Camera({ scan }) {
     </>
   );
 }
+function SaveCodes({ batch, finish }) {
+  const download = () => downloadCodes(batch.codes, batch.generated);
+  const [error, warn] = state("");
+  const requestDownload = () => {
+    try {
+      download();
+    } catch {
+      warn("Download unavailable. Save the codes below manually.");
+    }
+  };
+  const started = useRef(false);
+  effect(() => {
+    if (!started.current) {
+      started.current = true;
+      requestDownload();
+    }
+  }, []);
+  return (
+    <div className="backup-screen">
+      <article className="security-card">
+        <small>OWNER SECURITY</small>
+        <h2>Save your recovery codes</h2>
+        <p>
+          Keep these 20 single-use codes somewhere private. Each one can reset
+          your owner password. You cannot view them again after leaving this
+          screen.
+        </p>
+        <button className="primary" onClick={requestDownload}>
+          <Download />
+          Download PDF
+        </button>
+        {error && <p role="alert">{error}</p>}
+        <details>
+          <summary>View 20 codes</summary>
+          {batch.codes.map((code) => (
+            <code key={code}>{code}</code>
+          ))}
+        </details>
+        <button onClick={finish}>
+          <Check />I have saved my codes
+        </button>
+        <button
+          className="link"
+          onClick={() => {
+            if (
+              window.confirm(
+                "Leave without saving? You will need your current password to generate a replacement set in Settings.",
+              )
+            )
+              finish();
+          }}
+        >
+          Skip for now
+        </button>
+      </article>
+    </div>
+  );
+}
 function App() {
+  const [batch, setBatch] = state(null);
   const [d, set] = state(null),
     [route, setRoute] = state({}),
     [q, search] = state(""),
@@ -799,7 +875,13 @@ function App() {
     lock(true);
     try {
       const r = await api(action, data);
-      set(r);
+      const { issued, ...workspace } = r;
+      set(workspace);
+      if (issued) {
+        setBatch({ id: r.me.id, codes: issued, generated: r.backup.generated });
+        if (modal) back();
+        return;
+      }
       if (action === "join") {
         back();
         note("Request sent. Sign in after the owner approves.");
@@ -850,6 +932,13 @@ function App() {
       clearInterval(t);
     };
   }, [d]);
+  effect(() => {
+    if (
+      batch &&
+      (batch.id !== account || batch.generated !== d?.backup?.generated)
+    )
+      setBatch(null);
+  }, [batch, account, d?.backup?.generated]);
   const toast = msg && (
     <div role="status" className="toast">
       {msg}
@@ -878,6 +967,12 @@ function App() {
           busy={busy}
         />
       </>
+    );
+  if (batch && batch.id === account && batch.generated === d.backup?.generated)
+    return (
+      <div className={light ? "light shell" : "shell"}>
+        <SaveCodes batch={batch} finish={() => setBatch(null)} />
+      </div>
     );
   const { me, people, today, visits, payments } = d,
     owner = me.role === "Owner",
@@ -929,6 +1024,7 @@ function App() {
           ["Inactive", Activity],
           ["Team", Dumbbell],
           ["Reports", ChartNoAxesCombined],
+          ["Settings", Settings],
         ]
       : []),
     ...(member
@@ -1343,7 +1439,11 @@ function App() {
             Add mobile number
           </button>
         )}
-        <button onClick={() => show("Change password")}>Change password</button>
+        {!owner && (
+          <button onClick={() => show("Change password")}>
+            Change password
+          </button>
+        )}
         <div className="account">
           {avatar(me)}
           <div>
@@ -1387,6 +1487,72 @@ function App() {
           </div>
         </header>
         {head}
+        {owner &&
+          tab === "Overview" &&
+          d.backup &&
+          (!d.backup.generated || d.backup.remaining <= 3) && (
+            <article className="join-summary">
+              <div>
+                <h3>
+                  {d.backup.generated
+                    ? "Recovery codes left: " + d.backup.remaining
+                    : "Protect your owner account"}
+                </h3>
+                <p>
+                  {d.backup.generated
+                    ? "Generate a new set before you run out."
+                    : "Set up recovery codes in case you forget your password."}
+                </p>
+              </div>
+              {link("Settings", "Security settings")}
+            </article>
+          )}
+        {owner && tab === "Settings" && d.backup && (
+          <section className="security-settings">
+            <h2>
+              <ShieldCheck /> Security
+            </h2>
+            <article className="security-card">
+              <h3>Recovery Codes</h3>
+              <p>
+                Use one code to reset your password if you lose access. Keep
+                your PDF private.
+              </p>
+              <dl className="member-facts">
+                <div>
+                  <dt>Remaining Codes</dt>
+                  <dd className={d.backup.remaining <= 3 ? "expired-id" : ""}>
+                    {d.backup.remaining}/20
+                  </dd>
+                </div>
+                <div>
+                  <dt>Last Generated Date</dt>
+                  <dd>
+                    {d.backup.generated
+                      ? new Date(d.backup.generated).toLocaleString("en-IN", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })
+                      : "Not generated yet"}
+                  </dd>
+                </div>
+              </dl>
+              <button
+                className="primary"
+                onClick={() => show("Generate New Codes")}
+              >
+                Generate New Codes
+              </button>
+            </article>
+            <article className="security-card">
+              <h3>Password</h3>
+              <p>Changing your password signs out your other devices.</p>
+              <button onClick={() => show("Change password")}>
+                Change Password
+              </button>
+            </article>
+          </section>
+        )}
         {owner && ["Overview", "Requests"].includes(tab) && (
           <article className="join-summary">
             <div>
@@ -1639,6 +1805,23 @@ function App() {
                   </p>
                 </>,
               )}
+            {owner && modal === "Generate New Codes" && (
+              <form onSubmit={(e) => act("generateBackups", e)}>
+                <p>
+                  Generating 20 new codes immediately invalidates all previous
+                  codes. Save the new PDF before leaving.
+                </p>
+                <Field
+                  name="old"
+                  type="password"
+                  label="Current password"
+                  autoComplete="current-password"
+                />
+                <button className="primary" disabled={busy}>
+                  Generate 20 codes
+                </button>
+              </form>
+            )}
             {modal === "Change password" &&
               form(
                 "password",

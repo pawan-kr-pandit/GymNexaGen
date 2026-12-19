@@ -118,11 +118,21 @@ Open an issue describing the workflow and expected result. For changes, rebuild 
 
 Copyright © 2026 Pawan Kumar Pandit. Distributed under the [MIT License](LICENSE). Bundled dependencies retain their [third-party notices](ThirdParty.txt).
 
+## Owner recovery codes
+
+New gym registration starts a PDF download with 20 single-use codes. If your browser blocks the download, select **Download PDF** on the confirmation screen. Store the file privately, preferably offline. Anyone with a code and your email can reset your password.
+
+- Existing owners can sign in and open **Settings → Security → Recovery Codes → Generate New Codes**. Enter the current password to create the first set or replace a lost set. Replacement immediately invalidates the entire previous set.
+- **Settings → Security** shows the remaining count, last generation time and **Change Password**. Overview shows a reminder at three or fewer unused codes.
+- To recover access, choose **Forgot password? → Owner recovery** and enter the registered email, one unused code and a new password. A successful reset consumes that code and signs out all sessions.
+- Only the initial registration or generation response includes the codes. The database keeps SHA-256 hashes of the random codes. The PDF is generated locally in the browser and cannot be retrieved after leaving the screen.
+- Set up codes while you still know your password. If you lose both your password and all codes, this method cannot recover your account.
+
 ## Owner-assisted member recovery
 
 1. Verify the member in person. In **Members**, open their profile and check the member ID and registered contact details.
 2. Select **Reset password**, enter your own owner password, and generate a code. Share it privately with the member. The latest code works once for 10 minutes. Blocking the member invalidates it.
-3. The member chooses **Forgot password? → Use owner code**, enters their email and code, then sets a new password. Existing sessions are signed out. The owner cannot view the old or new password.
+3. The member chooses **Forgot password? → Member code**, enters their email and code, then sets a new password. Existing sessions are signed out. The owner cannot view the old or new password.
 
 ## Mobile password recovery
 
