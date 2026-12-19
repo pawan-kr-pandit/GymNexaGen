@@ -1,20 +1,16 @@
 {
   "name": "gymnexagen",
   "version": "1.0.0",
-  "description": "Multi-gym management with QR attendance, membership renewals, trainer plans and Excel reports.",
+  "description": "Gym management with owner-approved access, QR attendance, membership renewals and Excel reports.",
   "main": "server.cjs",
   "scripts": {
     "test": "node test.cjs && node sms.test.cjs && node backup.test.cjs",
     "start": "node server.cjs",
     "build": "node build.cjs"
   },
-  "keywords": [
-    "gym-management",
-    "react",
-    "sqlite",
-    "qr-code",
-    "pwa"
-  ],
+  "keywords": ["gym-management", "membership", "qr-attendance", "react", "nodejs", "sqlite", "pwa"],
+  "homepage": "https://gymnexagen.bladedcow10.chatgpt.site",
+  "bugs": "https://github.com/pawan-kr-pandit/GymNexaGen/issues",
   "author": "Pawan Kumar Pandit",
   "type": "commonjs",
   "dependencies": {
