@@ -32,6 +32,10 @@ Sign in with your own account. Owners create a gym and add staff. Members can re
 
 To check attendance, open Reception in one browser and Member in a private window. Enter the six-digit code from the reception screen. A second check-in on the same day is rejected.
 
+## Member profiles
+
+Both **Join a gym** and **Add member** accept an optional date of birth, address and photo. The browser crops the photo to a 320 × 320 JPEG before upload. The owner sees these fields while reviewing the request and in Members after approval. Use **Members → View → Edit profile** to update existing records. Only the member and their gym owner have API access to those fields. Photos are stored separately in the local SQLite database, with authenticated access.
+
 ## Navigation and member removal
 
 Use the phone or browser Back button to close a dialog or return to the previous workspace. The in-app Back button also moves one screen at a time.

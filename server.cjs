@@ -6,9 +6,15 @@ const { DatabaseSync } = require("node:sqlite"),
 const db = new DatabaseSync(process.env.DB || "gymnexagen.sqlite");
 db.exec(`CREATE TABLE IF NOT EXISTS gyms(id TEXT PRIMARY KEY,data TEXT);
 CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,hash TEXT,gym TEXT,id TEXT);
+CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,data TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,email TEXT,until INTEGER)`);
 const run = (s, ...v) => db.prepare(s).run(...v),
   get = (s, ...v) => db.prepare(s).get(...v);
+const photos = {
+  put: (id, data) => run("INSERT INTO photos VALUES(?,?)", id, data),
+  remove: (id) => run("DELETE FROM photos WHERE id=?", id),
+  read: (id) => get("SELECT data FROM photos WHERE id=?", id)?.data,
+};
 const uid = () => crypto.randomBytes(16).toString("hex"),
   day = (n = 0) =>
     new Date(Date.now() + 19800000 + n * 86400000).toISOString().slice(0, 10);
@@ -28,6 +34,59 @@ function password(p, salt = uid()) {
     "Use 8–128 characters for password",
   );
   return salt + ":" + crypto.scryptSync(p, salt, 64).toString("hex");
+}
+// Only accept the small JPEG preview, never the original camera file.
+function validPortrait(bytes) {
+  if (!bytes.startsWith("\xff\xd8") || !bytes.endsWith("\xff\xd9"))
+    return false;
+  const word = (i) => bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i + 1);
+  for (let i = 2; i + 10 < bytes.length;) {
+    if (bytes.charCodeAt(i) !== 255) return false;
+    const marker = bytes.charCodeAt(i + 1),
+      length = word(i + 2);
+    if (length < 2 || i + 2 + length > bytes.length) return false;
+    if (marker === 192 || marker === 194)
+      return length >= 8 && word(i + 5) === 320 && word(i + 7) === 320;
+    i += length + 2;
+  }
+  return false;
+}
+function profileFields(u, b) {
+  if (b.dob) {
+    const dob = field(b.dob, 10);
+    const timestamp = Date.parse(dob);
+    check(
+      /^\d{4}-\d{2}-\d{2}$/.test(dob) &&
+        Number.isFinite(timestamp) &&
+        new Date(timestamp).toISOString().slice(0, 10) === dob &&
+        dob < day() &&
+        dob >= "1900-01-01",
+      "Enter a valid date of birth in the past.",
+    );
+    u.dob = dob;
+  } else delete u.dob;
+  if (typeof b.address === "string" && b.address.trim())
+    u.address = field(b.address, 300);
+  else delete u.address;
+  check(b.photo !== "processing", "Please wait for the photo preview.");
+  if (b.photo || b.removePhoto === "yes") {
+    if (b.photo) {
+      const image = field(b.photo, 100000);
+      check(
+        /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(image),
+        "Choose a valid photo.",
+      );
+      const bytes = atob(image.split(",")[1]);
+      check(validPortrait(bytes), "Invalid JPEG image.");
+      const key = uid();
+      photos.put(key, image);
+      if (u.photoId) photos.remove(u.photoId);
+      u.photoId = key;
+    } else if (u.photoId) {
+      photos.remove(u.photoId);
+      delete u.photoId;
+    }
+  }
 }
 function person(g, b, role, applicant = false) {
   const email = field(b.email, 180).toLowerCase();
@@ -51,6 +110,7 @@ function person(g, b, role, applicant = false) {
     g.code,
     u.id,
   );
+  if (role === "Member") profileFields(u, b);
   if (!applicant) g.people.push(u);
   return u;
 }
@@ -241,6 +301,16 @@ function api(req, res, b) {
     trainer = me.role === "Trainer";
   const m = g.people.find((x) => x.id === b.member && x.role === "Member");
   const permit = (ok) => check(ok, "Access denied");
+  if (action === "memberPhoto") {
+    const target = m || g.requests?.find((x) => x.id === b.member);
+    permit(target && (owner || target.id === me.id) && target.photoId);
+    return { photo: photos.read(target.photoId) || null };
+  }
+  if (action === "editProfile") {
+    permit(owner && m);
+    profileFields(m, b);
+    save(g);
+  }
   if (action === "ownerCode") {
     permit(owner && m && canSignIn(m) && !m.blocked);
     check(
@@ -292,6 +362,7 @@ function api(req, res, b) {
     run("DELETE FROM sessions WHERE email=?", m.email);
     run("DELETE FROM users WHERE gym=? AND id=?", g.code, m.id);
     if (g.recovery) delete g.recovery[m.id];
+    if (m.photoId) photos.remove(m.photoId);
     g.people = g.people.filter((x) => x.id !== m.id);
     // Keep historical totals, without retaining the member profile.
     for (const entry of [...g.payments, ...g.visits]) {
@@ -401,11 +472,12 @@ function api(req, res, b) {
     .map((x) => {
       if (x === me || owner) return x;
       if (trainer) {
-        const { mobile, ...profile } = x;
+        const { mobile, address, dob, photoId, ...profile } = x;
         return profile;
       }
       if (!desk) return { name: x.name, id: x.id, role: x.role };
-      const { mobile, workout, diet, weights, ...rest } = x;
+      const { mobile, address, dob, photoId, workout, diet, weights, ...rest } =
+        x;
       return rest;
     });
   return {
@@ -478,7 +550,7 @@ http
         req.setEncoding("utf8");
         for await (const c of req) {
           raw += c;
-          check(raw.length < 20000, "Request too large");
+          check(raw.length < 125000, "Request too large");
         }
         const body = JSON.parse(raw);
         if (["sendOTP", "resetPassword"].includes(body.action)) {

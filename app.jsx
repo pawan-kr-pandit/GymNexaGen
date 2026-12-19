@@ -105,6 +105,184 @@ const mobileField = (
     maxLength={16}
   />
 );
+function Portrait({ person }) {
+  const [image, display] = state("");
+  const node = useRef(null);
+  effect(() => {
+    let live = true;
+    if (!person.photoId) return;
+    function load() {
+      api("memberPhoto", { member: person.id })
+        .then((v) => {
+          if (live) display(v.photo);
+        })
+        .catch(() => {});
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((x) => x.isIntersecting)) {
+          observer.disconnect();
+          load();
+        }
+      },
+      { rootMargin: "100px" },
+    );
+    observer.observe(node.current);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [person.id, person.photoId]);
+  return (
+    <span
+      ref={node}
+      className={"ava portrait a" + (person.name.charCodeAt(0) % 4)}
+    >
+      {image ? (
+        <img src={image} alt={person.name + " profile"} />
+      ) : (
+        initials(person.name)
+      )}
+    </span>
+  );
+}
+function ProfileFields({ person }) {
+  const [photo, preview] = state(""),
+    [error, warn] = state(""),
+    [remove, clear] = state(false);
+  const picker = useRef(null);
+  const generation = useRef(0);
+  async function choose(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const id = ++generation.current;
+    warn("");
+    preview("processing");
+    let image;
+    try {
+      if (
+        !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+        file.size > 10 * 1024 * 1024
+      )
+        throw Error();
+      image = await createImageBitmap(file);
+      if (id !== generation.current) return;
+      const size = Math.min(image.width, image.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 320;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, 320, 320);
+      ctx.drawImage(
+        image,
+        (image.width - size) / 2,
+        (image.height - size) / 2,
+        size,
+        size,
+        0,
+        0,
+        320,
+        320,
+      );
+      let jpeg = canvas.toDataURL("image/jpeg", 0.85);
+      if (jpeg.length > 99000) jpeg = canvas.toDataURL("image/jpeg", 0.58);
+      if (jpeg.length > 99000) throw Error();
+      preview(jpeg);
+      clear(false);
+    } catch {
+      if (id === generation.current) {
+        preview("");
+        warn("Choose a JPG, PNG or WebP under 10 MB.");
+        picker.current.value = "";
+      }
+    } finally {
+      image?.close();
+    }
+  }
+  return (
+    <fieldset className="profile-fields">
+      <legend>Member profile · Optional</legend>
+      <label>
+        Date of birth
+        <input
+          type="date"
+          name="dob"
+          min="1900-01-01"
+          max={new Date(Date.now() + 19800000 - 86400000)
+            .toISOString()
+            .slice(0, 10)}
+          defaultValue={person?.dob || ""}
+        />
+      </label>
+      <label>
+        Address
+        <textarea
+          name="address"
+          rows={2}
+          maxLength={300}
+          placeholder="Street, city, state and PIN code"
+          defaultValue={person?.address || ""}
+        />
+      </label>
+      <div className="photo-tools">
+        {photo && photo !== "processing" ? (
+          <img className="preview-photo" src={photo} alt="Photo preview" />
+        ) : person?.photoId && !remove ? (
+          <Portrait key={person.photoId} person={person} />
+        ) : null}
+        <button type="button" onClick={() => picker.current.click()}>
+          {photo === "processing"
+            ? "Preparing…"
+            : photo || (person?.photoId && !remove)
+              ? "Change photo"
+              : "Add photo"}
+        </button>
+        {(photo || (person?.photoId && !remove)) && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              generation.current++;
+              picker.current.value = "";
+              preview("");
+              clear(true);
+              warn("");
+            }}
+          >
+            Remove
+          </button>
+        )}
+      </div>
+      <input
+        ref={picker}
+        type="file"
+        aria-label="Member photo"
+        hidden
+        accept="image/jpeg,image/png,image/webp"
+        onChange={choose}
+      />
+      <input type="hidden" name="photo" value={photo} />
+      <input type="hidden" name="removePhoto" value={remove ? "yes" : "no"} />
+      {error && <p role="alert">{error}</p>}
+      <p>
+        JPG, PNG or WebP up to 10 MB. These details are visible to the gym owner
+        and the member only.
+      </p>
+    </fieldset>
+  );
+}
+function PersonalDetails({ person }) {
+  return (
+    <div className="personal-details">
+      <p>
+        <b>DOB</b> {person.dob ? date(person.dob) : "Not provided"}
+      </p>
+      <p>
+        <b>Address</b> {person.address || "Not provided"}
+      </p>
+    </div>
+  );
+}
 const identity = (
   <>
     <Field name="name" label="Full name" />
@@ -419,7 +597,10 @@ function Auth({ act, busy, mode, set }) {
               </button>
             </>
           ) : (
-            identity
+            <>
+              {identity}
+              {mode === "join" && <ProfileFields />}
+            </>
           )}
           <button disabled={busy} className="primary">
             {mode === "login"
@@ -762,11 +943,14 @@ function App() {
       <ChevronRight />
     </button>
   );
-  const avatar = (x) => (
-    <span className={"ava a" + (x.name.charCodeAt(0) % 4)}>
-      {initials(x.name)}
-    </span>
-  );
+  const avatar = (x) =>
+    x.photoId ? (
+      <Portrait key={x.photoId} person={x} />
+    ) : (
+      <span className={"ava a" + (x.name.charCodeAt(0) % 4)}>
+        {initials(x.name)}
+      </span>
+    );
   function deleteButton(x) {
     if (!owner) return null;
     return (
@@ -804,6 +988,9 @@ function App() {
                     ? "Last visit • " + (last(x) ? date(last(x)) : "Never")
                     : x.email}
               </p>
+              {owner && x.role === "Member" && mode === "members" && (
+                <PersonalDetails person={x} />
+              )}
             </div>
             {x.role !== "Member" ? (
               <span className="pill">{x.role}</span>
@@ -1208,6 +1395,7 @@ function App() {
                         {x.email} · {date(x.joined)}
                         {x.mobile && " · " + x.mobile}
                       </p>
+                      <PersonalDetails person={x} />
                     </div>
                     <div className="flex gap-2">
                       {status === "pending" && (
@@ -1436,6 +1624,7 @@ function App() {
                 "add",
                 <>
                   {identity}
+                  <ProfileFields />
                   <input type="hidden" name="role" value="Member" />
                 </>,
               )}
@@ -1526,11 +1715,36 @@ function App() {
               m.ownerApproved && (
                 <OwnerCode key={m.id} member={m} close={back} />
               )}
+            {owner &&
+              modal === "Edit member profile" &&
+              m &&
+              form(
+                "editProfile",
+                <>
+                  <strong>{m.name}</strong>
+                  <input type="hidden" name="member" value={m.id} />
+                  <ProfileFields person={m} />
+                </>,
+              )}
             {modal === "Member details" && m && (
               <>
                 <h2>{m.name}</h2>
                 <p>{m.email}</p>
                 {owner && m.mobile && <p>Mobile • {m.mobile}</p>}
+                {owner && (
+                  <>
+                    <div className="profile-summary">
+                      {avatar(m)}
+                      <PersonalDetails person={m} />
+                    </div>
+                    <button
+                      className="link"
+                      onClick={() => show("Edit member profile", m.id)}
+                    >
+                      Edit profile
+                    </button>
+                  </>
+                )}
                 {idLabel(m)}
                 <dl className="member-facts">
                   <div>

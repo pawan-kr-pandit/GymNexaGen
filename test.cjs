@@ -38,7 +38,23 @@ server.stdout.once("data", async () => {
     assert.equal(g.me.mobile, "+919876543210");
     await b("register", info("second"));
     await c("join", { ...info("member"), code: "ANYCODE" }, true);
+    const details = { dob: "2000-02-29", address: "Test Street, Raipur" };
+    await c(
+      "join",
+      { ...info("bad-date"), code: g.code, dob: "2001-02-29" },
+      true,
+    );
+    await c(
+      "join",
+      {
+        ...info("bad-file"),
+        code: g.code,
+        photo: "data:text/plain;base64,WA==",
+      },
+      true,
+    );
     const request = await c("join", {
+      ...details,
       ...info("member"),
       code: g.code.toLowerCase(),
       role: "Owner",
@@ -50,6 +66,7 @@ server.stdout.once("data", async () => {
     const pending = await a("load");
     assert.equal(pending.people.length, 1);
     const applicant = pending.requests[0].id;
+    assert.equal(pending.requests[0].dob, details.dob);
     const review = { applicant, status: "pending", decision: "approve" };
     await b("reviewRequest", review, true);
     await a(
@@ -68,6 +85,15 @@ server.stdout.once("data", async () => {
     assert.equal(m.requests, undefined);
     assert.equal(m.code, undefined);
     const member = m.me.id;
+    assert.equal(m.me.address, details.address);
+    assert.equal(
+      (await a("load")).people.find((x) => x.id === member).dob,
+      details.dob,
+    );
+    await b("editProfile", { member, ...details }, true);
+    await c("editProfile", { member, ...details }, true);
+    await a("editProfile", { member, ...details, address: "Updated address" });
+    assert.equal((await c("load")).me.address, "Updated address");
     const fee = { member, days: 30, method: "UPI", amount: 800 };
     await b("pay", fee, true);
     await c("pay", fee, true);
@@ -95,6 +121,13 @@ server.stdout.once("data", async () => {
     await a("add", { ...info("desk"), role: "Reception" });
     const staff = await desk("login", info("desk"));
     assert.equal(staff.requests, undefined);
+    for (const staffUser of [desk, t]) {
+      const view = (await staffUser("load")).people.find(
+        (x) => x.id === member,
+      );
+      assert.ok(view && !view.dob && !view.address && !view.photoId);
+      await staffUser("memberPhoto", { member }, true);
+    }
     assert.ok(staff.people.every((x) => x.id === staff.me.id || !x.mobile));
     await desk("reviewRequest", review, true);
     await desk("blockMember", { member }, true);
