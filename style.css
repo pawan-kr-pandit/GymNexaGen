@@ -768,3 +768,7 @@ button.danger:hover {
     margin-top: 6px;
   }
 }
+.forgot-link {
+  justify-self: end;
+  margin-top: -10px;
+}

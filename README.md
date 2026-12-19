@@ -113,3 +113,11 @@ Open an issue describing the workflow and expected result. For changes, rebuild 
 ## License
 
 Copyright © 2026 Pawan Kumar Pandit. Distributed under the [MIT License](LICENSE). Bundled dependencies retain their [third-party notices](ThirdParty.txt).
+
+## Mobile password recovery
+
+Registration requires a 10-digit Indian mobile number. Existing users can sign in and select **Add mobile number** with their current password. The registration form records the number without verifying it by SMS. Double-check it before saving.
+
+**Forgot password?** uses the registered email and mobile number. Eligible users enter the SMS code and confirm their new password. The app accepts a code for up to five minutes, limits attempts and invalidates all sessions on success. Resetting a password never approves or unblocks a member.
+
+Configure a dedicated Twilio Verify service for SMS and set the three secret values listed in [.env.example](.env.example) on the server. Use a six-digit code, enable the intended destination country, set spend controls and test delivery with a number you control. SMS usage may incur charges. Never commit credentials. For local testing use Node 24 with `node --env-file=.env server.cjs`. Without configuration, registration and sign-in still work and recovery reports that SMS is unavailable. Automated tests use a simulated provider only.

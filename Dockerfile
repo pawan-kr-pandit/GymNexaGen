@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
-COPY server.cjs ./
+COPY server.cjs sms.cjs ./
 COPY public ./public
 RUN mkdir /data && chown node:node /data
 USER node

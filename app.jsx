@@ -94,9 +94,21 @@ function Field({ label, name, type = "text", options, ...props }) {
     </label>
   );
 }
+const mobileField = (
+  <Field
+    type="tel"
+    name="mobile"
+    label="Mobile number (+91)"
+    placeholder="10-digit mobile number"
+    inputMode="tel"
+    autoComplete="tel-national"
+    maxLength={16}
+  />
+);
 const identity = (
   <>
     <Field name="name" label="Full name" />
+    {mobileField}
     <Field type="email" label="Email address" name="email" />
     <Field
       name="password"
@@ -107,6 +119,126 @@ const identity = (
     />
   </>
 );
+function Recovery({ set }) {
+  const [target, save] = state(null),
+    [message, report] = state(""),
+    [busy, lock] = state(false),
+    [seconds, tick] = state(0),
+    [done, complete] = state(false);
+  effect(() => {
+    if (seconds > 0) {
+      const t = setTimeout(() => tick(seconds - 1), 1000);
+      return () => clearTimeout(t);
+    }
+  }, [seconds]);
+  async function send(data) {
+    await api("sendOTP", data);
+    save(data);
+    tick(60);
+    report(
+      "If the details match an eligible account, check your phone for an SMS. The code expires in 5 minutes.",
+    );
+  }
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    lock(true);
+    report("");
+    try {
+      const data = Object.fromEntries(new FormData(e.target));
+      if (!target) await send(data);
+      else {
+        if (data.password !== data.confirm)
+          throw Error("Passwords do not match.");
+        await api("resetPassword", { ...target, ...data });
+        complete(true);
+        save(null);
+      }
+    } catch (e) {
+      report(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <form key={done ? "done" : target ? "otp" : "start"} onSubmit={submit}>
+      <h2>
+        {done
+          ? "Password updated"
+          : target
+            ? "Reset password"
+            : "Forgot password?"}
+      </h2>
+      {done ? (
+        <p>
+          All previous sessions have been signed out. Sign in with your new
+          password.
+        </p>
+      ) : (
+        <>
+          {target ? (
+            <>
+              <Field
+                name="otp"
+                label="SMS verification code"
+                pattern="[0-9]{4,10}"
+                autoComplete="one-time-code"
+                inputMode="numeric"
+              />
+              <Field
+                name="password"
+                label="New password"
+                type="password"
+                autoComplete="new-password"
+                minLength="8"
+              />
+              <Field
+                name="confirm"
+                label="Confirm new password"
+                type="password"
+                autoComplete="new-password"
+                minLength="8"
+              />
+            </>
+          ) : (
+            <>
+              <p>
+                Enter the email and mobile number registered to your account.
+              </p>
+              <Field name="email" type="email" label="Email address" />
+              {mobileField}
+            </>
+          )}
+          {message && <p role="status">{message}</p>}
+          <button className="primary" disabled={busy}>
+            {busy ? "Please wait…" : target ? "Reset password" : "Send OTP"}
+          </button>
+          {target && (
+            <button
+              type="button"
+              disabled={busy || seconds > 0}
+              onClick={async () => {
+                lock(true);
+                try {
+                  await send(target);
+                } catch (e) {
+                  report(e.message);
+                } finally {
+                  lock(false);
+                }
+              }}
+            >
+              {seconds ? "Resend in " + seconds + "s" : "Resend OTP"}
+            </button>
+          )}
+        </>
+      )}
+      <button className="link" type="button" onClick={() => set("login")}>
+        Back to sign in
+      </button>
+    </form>
+  );
+}
 function Auth({ act, busy, mode, set }) {
   return (
     <div className="auth">
@@ -130,71 +262,82 @@ function Auth({ act, busy, mode, set }) {
           ))}
         </div>
       </section>
-      <form onSubmit={(e) => act(mode, e)}>
-        <h2>
-          {
+      {mode === "forgot" ? (
+        <Recovery set={set} />
+      ) : (
+        <form onSubmit={(e) => act(mode, e)}>
+          <h2>
             {
-              login: "Welcome back",
-              join: "Join a gym",
-              register: "Create your gym",
-            }[mode]
-          }
-        </h2>
-        {mode === "join" && (
-          <>
-            <p>
-              Enter the code from your gym owner. You can sign in after
-              approval.
-            </p>
-            <Field
-              name="code"
-              label="Gym code"
-              autoCapitalize="characters"
-              maxLength={10}
-            />
-          </>
-        )}
-        {mode === "register" && <Field name="gym" label="Gym name" />}
-        {mode === "login" && (
-          <p>New member? Request access with your gym code.</p>
-        )}
-        {mode === "login" ? (
-          <>
-            <Field type="email" name="email" label="Email address" />
-            <Field name="password" type="password" label="Password" />
-          </>
-        ) : (
-          identity
-        )}
-        <button disabled={busy} className="primary">
-          {mode === "login"
-            ? "Sign in"
-            : mode === "join"
-              ? "Send request"
-              : "Create account"}
-          <ArrowUpRight />
-        </button>
-        <div className="row">
-          {["login", "join", "register"]
-            .filter((x) => x !== mode)
-            .map((x) => (
+              {
+                login: "Welcome back",
+                join: "Join a gym",
+                register: "Create your gym",
+              }[mode]
+            }
+          </h2>
+          {mode === "join" && (
+            <>
+              <p>
+                Enter the code from your gym owner. You can sign in after
+                approval.
+              </p>
+              <Field
+                name="code"
+                label="Gym code"
+                autoCapitalize="characters"
+                maxLength={10}
+              />
+            </>
+          )}
+          {mode === "register" && <Field name="gym" label="Gym name" />}
+          {mode === "login" && (
+            <p>New member? Request access with your gym code.</p>
+          )}
+          {mode === "login" ? (
+            <>
+              <Field type="email" name="email" label="Email address" />
+              <Field name="password" type="password" label="Password" />
               <button
                 type="button"
-                className="link"
-                key={x}
-                onClick={() => set(x)}
+                className="link forgot-link"
+                onClick={() => set("forgot")}
               >
-                {
-                  {
-                    login: "Sign in",
-                    join: "Join a gym",
-                    register: "Create a gym",
-                  }[x]
-                }
+                Forgot password?
               </button>
-            ))}
-        </div>
-      </form>
+            </>
+          ) : (
+            identity
+          )}
+          <button disabled={busy} className="primary">
+            {mode === "login"
+              ? "Sign in"
+              : mode === "join"
+                ? "Send request"
+                : "Create account"}
+            <ArrowUpRight />
+          </button>
+          <div className="row">
+            {["login", "join", "register"]
+              .filter((x) => x !== mode)
+              .map((x) => (
+                <button
+                  type="button"
+                  className="link"
+                  key={x}
+                  onClick={() => set(x)}
+                >
+                  {
+                    {
+                      login: "Sign in",
+                      join: "Join a gym",
+                      register: "Create a gym",
+                    }[x]
+                  }
+                </button>
+              ))}
+          </div>
+        </form>
+      )}
     </div>
   );
 }
@@ -861,6 +1004,11 @@ function App() {
             {name === "Renewals" && due.length > 0 && <b>{due.length}</b>}
           </button>
         ))}
+        {!me.mobile && (
+          <button onClick={() => show("Add mobile number")}>
+            Add mobile number
+          </button>
+        )}
         <button onClick={() => show("Change password")}>Change password</button>
         <div className="account">
           {avatar(me)}
@@ -945,6 +1093,7 @@ function App() {
                       <strong>{x.name}</strong>
                       <p>
                         {x.email} · {date(x.joined)}
+                        {x.mobile && " · " + x.mobile}
                       </p>
                     </div>
                     <div className="flex gap-2">
@@ -1143,6 +1292,18 @@ function App() {
                 <X />
               </button>
             </div>
+            {modal === "Add mobile number" &&
+              form(
+                "addMobile",
+                <>
+                  {mobileField}
+                  <Field type="password" label="Current password" name="old" />
+                  <p>
+                    Check your number carefully. This is the number used for SMS
+                    password recovery.
+                  </p>
+                </>,
+              )}
             {modal === "Change password" &&
               form(
                 "password",
@@ -1250,6 +1411,7 @@ function App() {
               <>
                 <h2>{m.name}</h2>
                 <p>{m.email}</p>
+                {owner && m.mobile && <p>Mobile • {m.mobile}</p>}
                 {idLabel(m)}
                 <p>Expiry • {date(m.expiry)}</p>
                 {owner && m.ownerApproved && (

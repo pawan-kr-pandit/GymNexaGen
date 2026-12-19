@@ -2,3 +2,4 @@
 !public/
 !public/**
 !server.cjs
+!sms.cjs

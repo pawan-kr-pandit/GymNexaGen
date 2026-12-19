@@ -1,3 +1,4 @@
+const { mobileNumber, recover } = require("./sms.cjs");
 const { DatabaseSync } = require("node:sqlite"),
   http = require("node:http"),
   fs = require("node:fs"),
@@ -35,7 +36,14 @@ function person(g, b, role, applicant = false) {
       !get("SELECT id FROM users WHERE email=?", email),
     "Invalid or already registered email",
   );
-  const u = { id: uid(), name: field(b.name), role, email, joined: day() };
+  const u = {
+    id: uid(),
+    name: field(b.name),
+    role,
+    email,
+    mobile: mobileNumber(b.mobile),
+    joined: day(),
+  };
   run(
     "INSERT INTO users VALUES(?,?,?,?)",
     email,
@@ -188,6 +196,14 @@ function api(req, res, b) {
     trainer = me.role === "Trainer";
   const m = g.people.find((x) => x.id === b.member && x.role === "Member");
   const permit = (ok) => check(ok, "Access denied");
+  if (action === "addMobile") {
+    check(
+      !me.mobile && password(b.old, user.hash.split(":")[0]) === user.hash,
+      "Unable to add number. Check your current password.",
+    );
+    me.mobile = mobileNumber(b.mobile);
+    save(g);
+  }
   if (action === "password") {
     check(
       password(b.old, user.hash.split(":")[0]) === user.hash,
@@ -317,10 +333,13 @@ function api(req, res, b) {
         (trainer ? x.trainer === me.id : x.id === me.trainer),
     )
     .map((x) => {
-      if (x === me || owner || trainer || (!desk && x.role === "Member"))
-        return x;
+      if (x === me || owner) return x;
+      if (trainer) {
+        const { mobile, ...profile } = x;
+        return profile;
+      }
       if (!desk) return { name: x.name, id: x.id, role: x.role };
-      const { workout, diet, weights, ...rest } = x;
+      const { mobile, workout, diet, weights, ...rest } = x;
       return rest;
     });
   return {
@@ -336,6 +355,36 @@ function api(req, res, b) {
       (x) => desk || people.some((p) => p.id === x.member),
     ),
   };
+}
+const smsDb = {
+  prepare(sql) {
+    const stmt = db.prepare(sql);
+    return {
+      run: () => stmt.run(),
+      bind: (...args) => ({
+        run: () => ({ meta: stmt.run(...args) }),
+        first: () => stmt.get(...args),
+      }),
+    };
+  },
+};
+function finishReset(user, updated) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const saved = run(
+      "UPDATE users SET hash=? WHERE email=? AND id=? AND hash=?",
+      updated,
+      user.email,
+      user.id,
+      user.hash,
+    );
+    check(saved.changes === 1, "Account changed. Request a new OTP.");
+    run("DELETE FROM sessions WHERE email=?", user.email);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 const mime = {
   html: "text/html",
@@ -365,9 +414,23 @@ http
           raw += c;
           check(raw.length < 20000, "Request too large");
         }
+        const body = JSON.parse(raw);
+        if (["sendOTP", "resetPassword"].includes(body.action)) {
+          const result = await recover(
+            body,
+            process.env,
+            req.socket.remoteAddress,
+            get,
+            smsDb,
+            password,
+            finishReset,
+          );
+          res.end(JSON.stringify(result));
+          return;
+        }
         db.exec("BEGIN IMMEDIATE");
         try {
-          const result = api(req, res, JSON.parse(raw));
+          const result = api(req, res, body);
           db.exec("COMMIT");
           res.end(JSON.stringify(result));
         } catch (e) {

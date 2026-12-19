@@ -29,10 +29,13 @@ server.stdout.once("data", async () => {
       name,
       password: "test-password",
       gym: name,
+      mobile: "9876543210",
     });
     assert.deepEqual(await a("load"), {});
     await a("join", { ...info("new"), code: "DEMO" }, true);
+    await a("register", { ...info("invalid"), mobile: "123" }, true);
     const g = await a("register", info("first"));
+    assert.equal(g.me.mobile, "+919876543210");
     await b("register", info("second"));
     await c("join", { ...info("member"), code: "ANYCODE" }, true);
     const request = await c("join", {
@@ -92,6 +95,7 @@ server.stdout.once("data", async () => {
     await a("add", { ...info("desk"), role: "Reception" });
     const staff = await desk("login", info("desk"));
     assert.equal(staff.requests, undefined);
+    assert.ok(staff.people.every((x) => x.id === staff.me.id || !x.mobile));
     await desk("reviewRequest", review, true);
     await desk("blockMember", { member }, true);
     await a("blockMember", { member });
