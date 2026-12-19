@@ -989,15 +989,23 @@ function App() {
             <button
               key={x.id}
               className="member-row"
-              aria-label={"View " + x.name + " " + memberId(x)}
+              aria-haspopup="dialog"
               onClick={() => show("Member details", x.id)}
             >
-              <strong>{x.name}</strong>
-              <span
-                className={expired(x) ? "member-id expired-id" : "member-id"}
-              >
-                {memberId(x)}
+              <span className="member-identity">
+                <strong>{x.name}</strong>
+                <span
+                  className={expired(x) ? "member-id expired-id" : "member-id"}
+                >
+                  {memberId(x)}
+                </span>
+                {owner && !x.ownerApproved && (
+                  <span className="approval">
+                    {x.blocked ? "Login blocked" : "Login approval needed"}
+                  </span>
+                )}
               </span>
+              {membershipStatus(x)}
               <ChevronRight aria-hidden="true" />
             </button>
           ))}
