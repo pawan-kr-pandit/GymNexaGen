@@ -32,6 +32,12 @@ Start the app and choose a role on the welcome screen. Demo accounts use fiction
 
 For a two-screen demo, open Reception in one browser and Member in a private window. Enter the six-digit code from the reception screen. A second check-in on the same day is rejected.
 
+## Navigation and member removal
+
+Use the phone or browser Back button to close a dialog or return to the previous workspace. The in-app Back button also moves one screen at a time.
+
+Owners can select **Delete** next to **Renew** or open a member in **Members**. Check the name and email before selecting **Delete permanently**. This revokes access and removes the profile, training plans and weight history. Payment and attendance records remain under **Deleted member** so totals stay accurate. Rejoining creates a new profile. The shared demo member login is reserved.
+
 ## Run from source
 
 Use Node.js 24 or newer. The browser bundle is included, so the first launch needs no package downloads.

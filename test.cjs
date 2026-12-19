@@ -56,6 +56,27 @@ server.stdout.once("data", async () => {
     assert.equal((await c("load")).me, undefined);
     await c("login", info("member"), true);
     await c("login", { ...info("member"), password: "another-password" });
+    const remove = { member, confirm: member };
+    const desk = client();
+    await a("add", { ...info("desk"), role: "Reception" });
+    await desk("login", info("desk"));
+    for (const other of [b, t, c, desk])
+      await other("deleteMember", remove, true);
+    await a("deleteMember", { member }, true);
+    const after = await a("deleteMember", remove);
+    assert.equal(
+      after.people.some((x) => x.id === member),
+      false,
+    );
+    assert.equal(after.payments[0].amount, 800);
+    assert.equal(after.visits.length, 1);
+    assert.equal(JSON.stringify(after).includes(member), false);
+    assert.equal((await c("load")).me, undefined);
+    await c("login", { ...info("member"), password: "another-password" }, true);
+    await a("deleteMember", remove, true);
+    const rejoined = await c("join", { ...info("member"), code: g.code });
+    assert.notEqual(rejoined.me.id, member);
+    assert.equal(rejoined.payments.length, 0);
     console.log("GymNexaGen API tests passed");
   } finally {
     server.kill();

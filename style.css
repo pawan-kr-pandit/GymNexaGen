@@ -674,3 +674,34 @@ video {
     color: #333;
   }
 }
+
+button.danger {
+  color: #ff9e9e;
+  border-color: #ae555566;
+  background: #dc444414;
+  gap: 5px;
+}
+.light button.danger {
+  color: #a11e28;
+}
+button.danger:hover {
+  border-color: currentColor;
+}
+.danger svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 650px) {
+  .item:has(.danger) {
+    flex-wrap: wrap;
+  }
+  .item:has(.danger) .grow {
+    flex-basis: calc(100% - 90px);
+  }
+  .item:has(.danger) button:not(.danger) {
+    margin-left: auto;
+  }
+  .item:has(.danger) .pill + button {
+    margin-left: 0;
+  }
+}

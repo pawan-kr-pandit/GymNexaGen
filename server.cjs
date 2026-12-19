@@ -249,6 +249,22 @@ function api(req, res, b) {
     me.weights = { ...me.weights, [day()]: +b.kg };
     save(g);
   }
+  if (action === "deleteMember") {
+    permit(owner && m);
+    check(b.confirm === m.id, "Confirm the selected member first");
+    check(
+      g.code !== "DEMO" || m.email !== "member@demo.test",
+      "The main demo login is reserved",
+    );
+    run("DELETE FROM sessions WHERE email=?", m.email);
+    run("DELETE FROM users WHERE gym=? AND id=?", g.code, m.id);
+    g.people = g.people.filter((x) => x.id !== m.id);
+    // Keep historical totals, without retaining the member profile.
+    for (const entry of [...g.payments, ...g.visits]) {
+      if (entry.member === m.id) entry.member = "deleted-" + uid();
+    }
+    save(g);
+  }
   if (action === "add") {
     permit(
       desk &&
@@ -338,7 +354,9 @@ function api(req, res, b) {
     payments: trainer
       ? []
       : g.payments.filter((x) => desk || x.member === me.id),
-    visits: g.visits.filter((x) => people.some((p) => p.id === x.member)),
+    visits: g.visits.filter(
+      (x) => desk || people.some((p) => p.id === x.member),
+    ),
   };
 }
 const mime = {

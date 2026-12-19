@@ -18,6 +18,8 @@ import {
   Search,
   Check,
   ChevronRight,
+  ArrowLeft,
+  Trash2,
   ChartNoAxesCombined,
   UserCheck,
   IndianRupee,
@@ -104,8 +106,7 @@ const identity = (
     />
   </>
 );
-function Auth({ act, demo, busy }) {
-  const [mode, set] = state("login");
+function Auth({ act, demo, busy, mode, set }) {
   return (
     <div className="auth">
       <section>
@@ -284,17 +285,76 @@ function Camera({ scan }) {
 }
 function App() {
   const [d, set] = state(null),
-    [tab, go] = state("Overview"),
-    [modal, open] = state(""),
-    [selected, pick] = state(""),
+    [route, setRoute] = state({}),
     [q, search] = state(""),
     [light, theme] = state(localStorage.theme === "light"),
-    [menu, toggle] = state(false),
     [msg, tell] = state(""),
     [busy, lock] = state(false),
     [range, period] = state(7),
     [bmi, calc] = state("");
   const timer = useRef();
+  const account = d?.me?.id || "guest";
+  const root = { account, tab: "Overview", mode: "login", depth: 0, layers: 0 };
+  const current = route.account === account ? route : root;
+  const { tab, menu, selected, mode } = current;
+  const modal = current.modal || "";
+  function navigate(next, replace = false) {
+    const entry = {
+      ...current,
+      ...next,
+      depth: current.depth + (replace ? 0 : 1),
+    };
+    history[replace ? "replaceState" : "pushState"](entry, "");
+    setRoute(entry);
+  }
+  function back() {
+    if (current.depth) history.back();
+    else navigate(root, true);
+  }
+  effect(() => {
+    if (!d) return;
+    function restore() {
+      const entry = history.state;
+      // An old tab must never reopen a different user's workspace.
+      if (entry?.account !== account) history.replaceState(root, "");
+      setRoute(history.state);
+      search("");
+    }
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [account, !!d]);
+  effect(() => {
+    if (
+      modal &&
+      selected &&
+      modal !== "Receipt" &&
+      !d?.people?.some((x) => x.id === selected)
+    ) {
+      navigate({ modal: "", selected: "", layers: 0 }, true);
+    }
+  }, [d, modal, selected]);
+  function toggle(value) {
+    if (value) navigate({ menu: true });
+    else if (menu) back();
+  }
+  function nav(t) {
+    if (tab === t) {
+      if (menu) back();
+      return;
+    }
+    search("");
+    navigate(
+      { tab: t, menu: false, modal: "", selected: "", layers: 0 },
+      !!menu,
+    );
+  }
+  function show(t, id = "") {
+    navigate(
+      { menu: false, modal: t, selected: id, layers: current.layers + 1 },
+      !!menu,
+    );
+  }
   function note(s) {
     tell(s);
     clearTimeout(timer.current);
@@ -310,9 +370,12 @@ function App() {
     try {
       const r = await api(action, data);
       set(r);
-      open("");
-      if (!r.me || ["login", "join", "register"].includes(action))
-        nav("Overview");
+      if (action === "deleteMember") {
+        history.go(-current.layers);
+        note("Member deleted");
+        return;
+      }
+      if (modal && action !== "load") back();
       if (!["login", "logout", "load"].includes(action))
         note(
           action === "scan" || action === "visit"
@@ -342,16 +405,6 @@ function App() {
       clearInterval(t);
     };
   }, [d]);
-  function nav(t) {
-    go(t);
-    search("");
-    toggle(false);
-    open("");
-  }
-  function show(t, id = "") {
-    pick(id);
-    open(t);
-  }
   const toast = msg && (
     <div role="status" className="toast">
       {msg}
@@ -370,7 +423,15 @@ function App() {
     return (
       <>
         {toast}
-        <Auth act={act} demo={d.demo} busy={busy} />
+        <Auth
+          mode={mode}
+          set={(x) =>
+            x === "login" ? back() : navigate({ mode: x }, mode !== "login")
+          }
+          act={act}
+          demo={d.demo}
+          busy={busy}
+        />
       </>
     );
   const { me, people, today, visits, payments } = d,
@@ -381,6 +442,7 @@ function App() {
   const members = people.filter((x) => x.role === "Member"),
     staff = people.filter((x) => x.role !== "Member"),
     person = (id) => people.find((x) => x.id === id),
+    recordMember = (id) => person(id) || { name: "Deleted member" },
     m = person(selected),
     receipt = payments.find((x) => x.id === selected);
   const offset = (n) =>
@@ -431,6 +493,19 @@ function App() {
       {initials(x.name)}
     </span>
   );
+  function deleteButton(x) {
+    if (!owner || (d.demo && x.email === "member@demo.test")) return null;
+    return (
+      <button
+        className="danger"
+        aria-label={"Delete " + x.name}
+        onClick={() => show("Delete member", x.id)}
+      >
+        <Trash2 />
+        Delete
+      </button>
+    );
+  }
   function list(arr, mode = "members") {
     const filtered = arr.filter((x) =>
       (x.name + " " + x.email).toLowerCase().includes(q.toLowerCase()),
@@ -460,6 +535,13 @@ function App() {
                   </span>
                 )}
                 <button
+                  aria-label={
+                    mode === "renew"
+                      ? "Renew " + x.name
+                      : coach
+                        ? "Edit plan for " + x.name
+                        : "View " + x.name
+                  }
                   onClick={() =>
                     show(
                       mode === "renew"
@@ -479,6 +561,7 @@ function App() {
                     <ChevronRight />
                   )}
                 </button>
+                {deleteButton(x)}
               </>
             )}
           </div>
@@ -491,9 +574,9 @@ function App() {
     return arr.length ? (
       arr.map((x) => (
         <div key={x.id} className="item">
-          {avatar(person(x.member))}
+          {avatar(recordMember(x.member))}
           <div className="grow">
-            <strong>{person(x.member).name}</strong>
+            <strong>{recordMember(x.member).name}</strong>
             <p>
               {date(x.date)} · {x.method} · {x.days} days
             </p>
@@ -525,8 +608,14 @@ function App() {
         Expiry: x.expiry,
         LastVisit: last(x),
       })),
-      Payments: payments.map((x) => ({ ...x, member: person(x.member).name })),
-      Attendance: visits.map((x) => ({ ...x, member: person(x.member).name })),
+      Payments: payments.map((x) => ({
+        ...x,
+        member: recordMember(x.member).name,
+      })),
+      Attendance: visits.map((x) => ({
+        ...x,
+        member: recordMember(x.member).name,
+      })),
     }))
       XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(arr), name);
     XLSX.writeFile(book, "GymNexaGen-" + today + ".xlsx");
@@ -534,6 +623,12 @@ function App() {
   const head = (
     <div className="row title">
       <div>
+        {current.depth > 0 && !modal && !menu && (
+          <button className="link" onClick={back}>
+            <ArrowLeft />
+            Back
+          </button>
+        )}
         <h1>{tab}</h1>
         <p>
           {tab === "Overview"
@@ -730,7 +825,6 @@ function App() {
         {!d.demo && (
           <button
             onClick={() => {
-              toggle(false);
               show("Change password");
             }}
           >
@@ -902,8 +996,10 @@ function App() {
                 .sort((a, b) => b.date.localeCompare(a.date))
                 .map((v) => (
                   <div className="item" key={v.member + v.date}>
-                    {avatar(person(v.member))}
-                    <strong className="grow">{person(v.member).name}</strong>
+                    {avatar(recordMember(v.member))}
+                    <strong className="grow">
+                      {recordMember(v.member).name}
+                    </strong>
                     <p>
                       {date(v.date)} · {v.time}
                     </p>
@@ -935,7 +1031,7 @@ function App() {
           <article role="dialog">
             <div className="row">
               <h3>{modal}</h3>
-              <button aria-label="Close" onClick={() => open("")}>
+              <button aria-label="Close" onClick={back}>
                 <X />
               </button>
             </div>
@@ -1015,6 +1111,31 @@ function App() {
                 </>,
               )}
             {modal === "Check in" && form("visit", choose)}
+            {modal === "Delete member" && owner && m && (
+              <>
+                <h2>{m.name}</h2>
+                <p>{m.email}</p>
+                <p>
+                  This permanently removes the member’s account, plans and
+                  weight history. Payments and visits stay in reports as
+                  “Deleted member”. This cannot be undone.
+                </p>
+                <div className="flex gap-2 my-4">
+                  <button disabled={busy} onClick={back}>
+                    Cancel
+                  </button>
+                  <button
+                    disabled={busy}
+                    className="danger"
+                    onClick={() =>
+                      act("deleteMember", { member: m.id, confirm: m.id })
+                    }
+                  >
+                    Delete permanently
+                  </button>
+                </div>
+              </>
+            )}
             {modal === "Member details" && m && (
               <>
                 <h2>{m.name}</h2>
@@ -1022,9 +1143,10 @@ function App() {
                 <p>Expiry • {date(m.expiry)}</p>
                 <p>Trainer • {person(m.trainer)?.name || "Unassigned"}</p>
                 <div className="flex flex-wrap gap-2 my-4">
+                  {deleteButton(m)}
                   <button
                     className="primary"
-                    onClick={() => open("Record payment")}
+                    onClick={() => show("Record payment", m.id)}
                   >
                     Record payment
                   </button>
@@ -1032,7 +1154,7 @@ function App() {
                     Check in
                   </button>
                   {owner && (
-                    <button onClick={() => open("Training plan")}>
+                    <button onClick={() => show("Training plan", m.id)}>
                       Training plan
                     </button>
                   )}
@@ -1091,7 +1213,7 @@ function App() {
                 <p>
                   #{receipt.id.slice(0, 10)} · {date(receipt.date)}
                 </p>
-                <h3>{person(receipt.member).name}</h3>
+                <h3>{recordMember(receipt.member).name}</h3>
                 <h2>
                   {money(receipt.amount)} · {receipt.method}
                 </h2>
